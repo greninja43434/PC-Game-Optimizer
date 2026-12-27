@@ -5,11 +5,11 @@
 [![Build Game Optimizer](https://github.com/greninja43434/PC-Game-Optimizer/actions/workflows/build.yml/badge.svg)](https://github.com/greninja43434/PC-Game-Optimizer/actions/workflows/build.yml)
 
 Game Optimizer is a lightweight, open-source game booster for Windows 10 and Windows 11.
-GitHub Actions compiles it into **one standalone file, `GameOptimizer.exe`**.
-There is no installer, no setup wizard and no .NET download for the user.
+GitHub Actions compiles it into a **Windows installer, `GameOptimizer-Setup-1.1.0.exe`**, and a portable **`GameOptimizer.exe`**.
+The installer puts Game Optimizer in Program Files, adds Start Menu and Desktop shortcuts, and adds an uninstaller. No .NET download is needed.
 
 - **Language:** C# (.NET 8, Windows Forms)
-- **Output:** single self-contained, compressed `GameOptimizer.exe` (about 68 MB)
+- **Output:** `GameOptimizer-Setup-1.1.0.exe` (installer, Inno Setup) and `GameOptimizer.exe` (portable single file, about 71 MB)
 - **Platform:** Windows 10 (64-bit) and Windows 11
 - **License:** MIT
 
@@ -38,9 +38,9 @@ Game Optimizer uses standard Windows APIs only. With the default settings, Game 
 
 ---
 
-## Get `GameOptimizer.exe`
+## Download and install Game Optimizer
 
-You do not need Visual Studio or the .NET SDK. GitHub builds the file for you.
+You do not need Visual Studio or the .NET SDK. GitHub builds the installer and the portable exe for you.
 
 ### Step 1 - Trigger or wait for the build
 
@@ -57,35 +57,41 @@ To start a build by hand:
 
 A push to `main` (or a manual run on `main`) does three things:
 
-- uploads `GameOptimizer.exe` as a workflow artifact,
+- uploads `GameOptimizer.exe` and `GameOptimizer-Setup-1.1.0.exe` as workflow artifacts,
 - creates a GitHub Release named `Game Optimizer v1.1.0 (Build N)`,
-- attaches `GameOptimizer.exe` to that release.
+- attaches the installer and the portable exe to that release.
 
-### Step 2 - Download `GameOptimizer.exe`
+### Step 2 - Download
 
 **Option A - From Releases (recommended)**
 
 1. Open the repository main page: `https://github.com/greninja43434/PC-Game-Optimizer`
 2. On the right side, click **Releases** (direct link: `https://github.com/greninja43434/PC-Game-Optimizer/releases`).
 3. Click the newest release, **Game Optimizer v1.1.0 (Build N)**.
-4. Under **Assets**, click **`GameOptimizer.exe`**. The download starts immediately.
+4. Under **Assets**, click **`GameOptimizer-Setup-1.1.0.exe`** (installer) or **`GameOptimizer.exe`** (portable). The download starts immediately.
 
 **Option B - From the Actions run**
 
 1. Open the **Actions** tab and click the newest green run of **Build Game Optimizer**.
 2. Scroll to the **Artifacts** section at the bottom.
-3. Click **`GameOptimizer-win-x64`**. GitHub downloads a `.zip` file.
-4. Extract it. Inside is `GameOptimizer.exe`.
+3. Click **`GameOptimizer-installer-win-x64`** (installer) or **`GameOptimizer-win-x64`** (portable). GitHub downloads a `.zip` file.
+4. Extract it. Inside is the setup file or `GameOptimizer.exe`.
 
-### Step 3 - Run it
+### Step 3 - Install it (recommended)
 
-1. Put `GameOptimizer.exe` anywhere you like (for example on your Desktop). It needs no other files.
-2. Double-click `GameOptimizer.exe`.
-3. Windows asks for administrator rights (User Account Control). Click **Yes**. Game Optimizer needs this to change power plans, pause services and close apps.
-4. Windows SmartScreen may show **"Windows protected your PC"** because this open-source `.exe` is not signed with a paid code-signing certificate. Click **More info**, then **Run anyway**.
-5. The first start can take a few seconds because the single file unpacks itself. After that, the dark Game Optimizer window opens.
+1. Double-click `GameOptimizer-Setup-1.1.0.exe`.
+2. Windows asks for administrator rights (User Account Control). Click **Yes**.
+3. Click through the setup steps. Game Optimizer installs to `Program Files\Game Optimizer` and adds a **Start Menu** shortcut and a **Desktop** shortcut (the desktop shortcut is checked by default).
+4. On the last page, keep **Launch Game Optimizer** checked and click **Finish**.
+5. From now on, open the app from the **Start Menu** or the **Desktop** shortcut, like any other installed program.
+6. To remove it, open **Settings -> Apps -> Installed apps**, find **Game Optimizer** and click **Uninstall**. Your settings in `%APPDATA%\GameOptimizer` are kept unless you delete that folder.
 
-> **About the SmartScreen warning:** SmartScreen flags many new, unsigned executables. This is expected for a self-built open-source tool. The complete source code and the build workflow are public in this repository, and you can inspect or build the file yourself. Only run the file if you downloaded it from this repository's Releases page or Actions artifacts.
+### Step 4 - Portable option (no install)
+
+1. Download `GameOptimizer.exe` and put it anywhere you like (for example on your Desktop). It needs no other files.
+2. Double-click `GameOptimizer.exe` and accept the User Account Control prompt.
+
+> **SmartScreen warning:** the installer and the exe are not code-signed with a paid certificate, so Windows SmartScreen may show **"Windows protected your PC"**. Click **More info**, then **Run anyway**. The complete source code and the build workflow are public in this repository, and you can inspect or build the files yourself. Only run files downloaded from this repository's Releases page or Actions artifacts.
 
 ---
 
@@ -268,11 +274,14 @@ dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Re
 dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist
+
+# 3. Build the Windows installer (needs Inno Setup 6: https://jrsoftware.org/isdl.php)
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.1.0 installer\GameOptimizer.iss
 ```
 
-The result is `dist\GameOptimizer.exe`: one file, no installer, no external DLLs or runtime needed.
+The results are `dist\GameOptimizer.exe` (portable: one file, no installer, no external DLLs or runtime needed) and `installer-out\GameOptimizer-Setup-1.1.0.exe` (installer with Start Menu and Desktop shortcuts and an uninstaller).
 
-The GitHub Actions workflow `.github/workflows/build.yml` runs the same commands on `windows-latest`, uploads the artifact and creates the Release on every push to `main` and on manual `workflow_dispatch`.
+The GitHub Actions workflow `.github/workflows/build.yml` runs the same commands on `windows-latest` (Inno Setup is installed with Chocolatey), uploads the artifacts and creates the Release on every push to `main` and on manual `workflow_dispatch`.
 
 The app manifest (`src/GameOptimizer.App/app.manifest`) requests `requireAdministrator`, declares Windows 10/11 compatibility and enables Per-Monitor V2 DPI awareness.
 
@@ -282,7 +291,9 @@ The app manifest (`src/GameOptimizer.App/app.manifest`) requests `requireAdminis
 
 ```text
 .
-├── .github/workflows/build.yml          # CI: test, publish single-file exe, artifact + release
+├── .github/workflows/build.yml          # CI: test, publish exe, build installer, artifacts + release
+├── installer
+│   └── GameOptimizer.iss                # Inno Setup script for GameOptimizer-Setup.exe
 ├── GameOptimizer.sln
 ├── LICENSE
 ├── README.md

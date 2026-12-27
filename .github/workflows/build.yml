@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build standalone GameOptimizer.exe
+    name: Build Game Optimizer installer and portable exe
     runs-on: windows-latest
 
     steps:
@@ -52,6 +52,28 @@ jobs:
           $extras = Get-ChildItem dist -File | Where-Object { $_.Name -ne "GameOptimizer.exe" }
           if ($extras) { Write-Warning ("Extra files in dist: " + ($extras.Name -join ", ")) }
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe was not found at $iscc" }
+          Write-Host "Using $iscc"
+
+      - name: Build installer GameOptimizer-Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=1.1.0" "/DMyBuild=${{ github.run_number }}" "installer\GameOptimizer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          $setup = "installer-out\GameOptimizer-Setup-1.1.0.exe"
+          if (-not (Test-Path $setup)) { throw "Installer was not produced." }
+          $size = [math]::Round((Get-Item $setup).Length / 1MB, 1)
+          Write-Host "Built $setup ($size MB)"
+          Get-ChildItem installer-out | Format-Table Name, Length
+
       - name: Upload GameOptimizer.exe artifact
         uses: actions/upload-artifact@v4
         with:
@@ -60,27 +82,47 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Attach GameOptimizer.exe to GitHub Release
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameOptimizer-installer-win-x64
+          path: installer-out/GameOptimizer-Setup-1.1.0.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach installer and exe to GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.1.0-build.${{ github.run_number }}
           name: Game Optimizer v1.1.0 (Build ${{ github.run_number }})
           body: |
-            ## Game Optimizer standalone build
+            ## Game Optimizer v1.1.0 installer
 
-            - **File:** `GameOptimizer.exe`
+            - **Recommended file:** `GameOptimizer-Setup-1.1.0.exe` (installer)
+            - **Portable file:** `GameOptimizer.exe` (single file, no install)
             - **Platform:** Windows 10 / 11 (64-bit)
-            - **Size:** single file, no installer, no .NET runtime needed
             - **Commit:** ${{ github.sha }}
             - **Workflow run:** #${{ github.run_number }}
 
-            ### How to run
+            ### How to install (recommended)
 
-            1. Download `GameOptimizer.exe` from the Assets section of this release.
-            2. Double-click it. Accept the User Account Control prompt (Game Optimizer needs administrator rights to change power plans and pause services).
-            3. If Windows SmartScreen shows a warning, click **More info**, then **Run anyway**. This build is not code-signed; every line of source and the build workflow are in this repository, so you can inspect or build it yourself.
+            1. Download `GameOptimizer-Setup-1.1.0.exe` from the Assets section of this release.
+            2. Double-click it and accept the User Account Control prompt.
+            3. Follow the setup steps. Game Optimizer installs to `Program Files\Game Optimizer` and adds a Start Menu shortcut and a Desktop shortcut.
+            4. Start **Game Optimizer** from the Start Menu or Desktop. To remove it later, use **Settings -> Apps -> Installed apps -> Game Optimizer -> Uninstall**.
 
-            Closed apps are not reopened by Restore. Power plan and paused services are restored automatically. See the README for full details.
-          files: dist/GameOptimizer.exe
+            ### Portable option
+
+            1. Download `GameOptimizer.exe` from the Assets section of this release and put it in any folder.
+            2. Double-click it and accept the User Account Control prompt. It needs no installer and no .NET runtime.
+
+            ### Note
+
+            This build is not code-signed, so Windows SmartScreen can show a warning. Click **More info**, then **Run anyway**. Every line of source and the build workflow are in this repository, so you can inspect or build it yourself.
+
+            Closed apps are not reopened by Restore. Power plan, paused services and Boost changes are restored automatically. See the README for full details.
+          files: |
+            installer-out/GameOptimizer-Setup-1.1.0.exe
+            dist/GameOptimizer.exe
           fail_on_unmatched_files: true
