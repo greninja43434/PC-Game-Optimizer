@@ -1,0 +1,494 @@
+using GameOptimizer.Core;
+
+namespace GameOptimizer.UI;
+
+internal sealed partial class MainForm : Form
+{
+    private static MainForm? _activeInstance;
+
+    private readonly SettingsStore _settingsStore;
+    private readonly StateStore _stateStore;
+    private readonly AppSettings _settings;
+    private readonly GameOptimizerEngine _engine;
+    private readonly WindowsPowerPlanService _power;
+    private readonly WindowsSystemSampler _sampler = new();
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
+    private readonly List<LogEntry> _logEntries = new();
+    private readonly List<ProcessRow> _allProcessRows = new();
+    private readonly HashSet<string> _autoSuppressedGames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string? _settingsWarning;
+    private readonly string? _stateWarning;
+
+    private ProtectionContext _protection = WhitelistPolicy.CreateContext(null, null);
+    private LiveSnapshot? _lastSnapshot;
+    private string _currentPowerPlanName = "Unavailable";
+    private string? _ramResultText;
+    private bool _ramResultPositive;
+    private bool _busy;
+    private string _busyText = string.Empty;
+    private bool _sampling;
+    private bool _closing;
+    private bool _closeRequested;
+    private bool _recoveryNeeded;
+    private bool _syncingUi;
+    private bool _logExpanded;
+    private string _processFilter = string.Empty;
+    private int _selectedTab;
+
+    public MainForm()
+    {
+        _activeInstance = this;
+        _settingsStore = new SettingsStore(AppPaths.SettingsFile);
+        _stateStore = new StateStore(AppPaths.StateFile);
+        _settings = _settingsStore.Load(out _settingsWarning);
+        var initialState = _stateStore.Load(out _stateWarning);
+        _power = new WindowsPowerPlanService();
+        _engine = new GameOptimizerEngine(
+            _power,
+            new WindowsServiceManager(),
+            new WindowsProcessCloser(),
+            new WindowsMemoryCleaner(),
+            new WindowsProcessCatalog(),
+            _stateStore,
+            initialState);
+        _engine.Log += entry => SafeLog(entry.Level, entry.Message);
+        _recoveryNeeded = _engine.HasPendingRestore;
+
+        _syncingUi = true;
+        BuildUi();
+        RefreshSettingsUi();
+        _syncingUi = false;
+
+        _timer.Tick += OnTimerTick;
+        FormClosing += OnFormClosing;
+        FormClosed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeInstance, this))
+            {
+                _activeInstance = null;
+            }
+        };
+    }
+
+    /// <summary>Called from the global exception handler to put Windows back before the process ends.</summary>
+    public static void TryEmergencyRestore()
+    {
+        var form = _activeInstance;
+        if (form == null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (form._engine.HasPendingRestore)
+            {
+                form._engine.Restore(emergency: true);
+            }
+        }
+        catch
+        {
+            // The backup stays on disk for recovery on next launch.
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        WindowsThemeInterop.TryEnableDarkTitleBar(Handle);
+    }
+
+    protected override async void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        try
+        {
+            ClampWindowToScreen();
+            if (_settingsWarning != null)
+            {
+                AppendLogEntry(new LogEntry(DateTime.Now, LogLevel.Warning, _settingsWarning));
+            }
+
+            if (_stateWarning != null)
+            {
+                AppendLogEntry(new LogEntry(DateTime.Now, LogLevel.Warning, _stateWarning));
+            }
+
+            AppendLogEntry(new LogEntry(DateTime.Now, LogLevel.Info, "Game Optimizer ready."));
+            if (_recoveryNeeded)
+            {
+                var state = _engine.GetState();
+                AppendLogEntry(new LogEntry(DateTime.Now, LogLevel.Warning, state.IsActive
+                    ? "Game Mode from a previous run is still active. Restore Windows to undo it."
+                    : "The last restore did not finish. Use Restore to finish it."));
+            }
+
+            RefreshPowerPlanLabel();
+            UpdateRamResultLabel();
+            UpdateModeUi();
+            SelectTab(0, focusGrid: false);
+            await RefreshLiveAsync();
+            if (_closing || IsDisposed)
+            {
+                return;
+            }
+
+            _timer.Start();
+        }
+        catch (Exception ex)
+        {
+            SafeLog(LogLevel.Error, "Startup failed: " + ex.Message);
+        }
+    }
+
+    private void ClampWindowToScreen()
+    {
+        var area = Screen.FromControl(this).WorkingArea;
+        var maxWidth = Math.Max(640, area.Width - 24);
+        var maxHeight = Math.Max(500, area.Height - 24);
+        if (Width > maxWidth || Height > maxHeight)
+        {
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, maxWidth), Math.Min(MinimumSize.Height, maxHeight));
+            Size = new Size(Math.Min(Width, maxWidth), Math.Min(Height, maxHeight));
+        }
+    }
+
+    private async void OnTimerTick(object? sender, EventArgs e)
+    {
+        if (_closing || _busy || _sampling)
+        {
+            return;
+        }
+
+        await RefreshLiveAsync();
+    }
+
+    private async Task RefreshLiveAsync()
+    {
+        if (_sampling || _closing)
+        {
+            return;
+        }
+
+        _sampling = true;
+        try
+        {
+            LiveSnapshot snapshot;
+            try
+            {
+                snapshot = await Task.Run(() => _sampler.Sample());
+            }
+            catch (Exception ex)
+            {
+                SafeLog(LogLevel.Warning, "Live stats could not be read: " + ex.Message);
+                return;
+            }
+
+            if (_closing || IsDisposed)
+            {
+                return;
+            }
+
+            _lastSnapshot = snapshot;
+            RefreshPowerPlanLabel();
+            UpdateStats(snapshot);
+            RebuildProcessRows();
+            await CheckAutoDetectAsync(snapshot);
+        }
+        catch (Exception ex)
+        {
+            SafeLog(LogLevel.Warning, "Live update failed: " + ex.Message);
+        }
+        finally
+        {
+            _sampling = false;
+        }
+    }
+
+    private void RefreshPowerPlanLabel()
+    {
+        var plan = _engine.GetActivePowerPlan();
+        _currentPowerPlanName = plan?.Name ?? "Unavailable";
+        _powerCard.SetValue(_currentPowerPlanName);
+    }
+
+    private void UpdateStats(LiveSnapshot snapshot)
+    {
+        _cpuCard.SetValue($"{snapshot.CpuPercent:0}%");
+        if (snapshot.TotalMemoryMb > 0)
+        {
+            _memCard.SetValue($"{snapshot.UsedMemoryMb / 1024.0:0.0} / {snapshot.TotalMemoryMb / 1024.0:0.0} GB");
+        }
+
+        if (_ramResultText == null)
+        {
+            _ramResultLabel.Text = snapshot.FreeMemoryMb > 0
+                ? $"Free RAM right now: {snapshot.FreeMemoryMb:N0} MB"
+                : "Free RAM right now: \u2014 MB";
+            _ramResultLabel.ForeColor = Theme.TextMuted;
+        }
+        else
+        {
+            UpdateRamResultLabel();
+        }
+    }
+
+    private void RebuildProcessRows()
+    {
+        if (_lastSnapshot == null)
+        {
+            return;
+        }
+
+        _allProcessRows.Clear();
+        foreach (var process in _lastSnapshot.Processes)
+        {
+            var info = _protection.Evaluate(process.Name);
+            var willClose = !info.IsProtected && _settings.CloseApps.Contains(process.Name, StringComparer.OrdinalIgnoreCase);
+            _allProcessRows.Add(new ProcessRow
+            {
+                Pid = process.Pid,
+                Name = process.Name,
+                RamMb = process.RamMb,
+                CpuPercent = process.CpuPercent,
+                Checked = willClose,
+                IsProtected = info.IsProtected,
+                ProtectedReason = info.Label,
+                Status = info.IsProtected ? info.Label : willClose ? "Will close in Game Mode" : "Not closed",
+            });
+        }
+
+        ApplyProcessFilter();
+    }
+
+    private void ApplyProcessFilter()
+    {
+        if (_lastSnapshot == null || _processGrid == null)
+        {
+            return;
+        }
+
+        var filter = _processFilter;
+        var rows = filter.Length == 0
+            ? _allProcessRows.ToList()
+            : _allProcessRows.Where(r => r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        _processGrid.EmptyText = _allProcessRows.Count == 0
+            ? "No user processes found."
+            : "No processes match this filter.";
+        _processGrid.SetRows(rows);
+
+        var total = _allProcessRows.Count;
+        _processCountLabel.Text = filter.Length > 0
+            ? $"{rows.Count} of {total} processes"
+            : total == 1 ? "1 process" : $"{total} processes";
+        PositionProcessToolbar();
+    }
+
+    private void RefreshProtection()
+    {
+        _protection = WhitelistPolicy.CreateContext(EnabledWhitelist(), _settings.MonitoredGames);
+    }
+
+    private List<string> EnabledWhitelist()
+    {
+        return _settings.Whitelist.Where(w => w.Enabled).Select(w => w.Name).ToList();
+    }
+
+    private void SelectTab(int index, bool focusGrid = true)
+    {
+        _selectedTab = Math.Clamp(index, 0, _tabPanels.Length - 1);
+        for (var i = 0; i < _tabButtons.Length; i++)
+        {
+            _tabButtons[i].Selected = i == _selectedTab;
+        }
+
+        for (var i = 0; i < _tabPanels.Length; i++)
+        {
+            var panel = _tabPanels[i];
+            panel.Visible = i == _selectedTab;
+            if (panel.Visible)
+            {
+                panel.BringToFront();
+            }
+        }
+
+        if (focusGrid && _selectedTab == 0 && _processGrid.CanFocus)
+        {
+            _processGrid.Focus();
+        }
+    }
+
+    private void SetBusy(bool busy, string busyText = "")
+    {
+        _busy = busy;
+        _busyText = busy ? busyText : string.Empty;
+        _bigButton.Enabled = !busy;
+        _clearRamButton.Enabled = !busy;
+        _refreshButton.Enabled = !busy;
+        _bannerButton.Enabled = !busy;
+        UpdateModeUi();
+
+        if (!busy && _closeRequested)
+        {
+            _closeRequested = false;
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(new Action(Close));
+            }
+        }
+    }
+
+    // ---- Activity log ----
+
+    private void SafeLog(LogLevel level, string message)
+    {
+        var entry = new LogEntry(DateTime.Now, level, message);
+        try
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action<LogEntry>(AppendLogEntry), entry);
+                return;
+            }
+
+            AppendLogEntry(entry);
+        }
+        catch
+        {
+            // The window is closing or its handle is gone. Nothing to log to.
+        }
+    }
+
+    private void AppendLogEntry(LogEntry entry)
+    {
+        if (_closing || IsDisposed)
+        {
+            return;
+        }
+
+        _logEntries.Add(entry);
+        if (_logEntries.Count > 500)
+        {
+            _logEntries.RemoveRange(0, _logEntries.Count - 500);
+            RebuildLogBox();
+        }
+        else
+        {
+            _logBox.AppendText(FormatLogLine(entry) + Environment.NewLine);
+            ScrollLogToEnd();
+        }
+
+        _logCountLabel.Text = _logEntries.Count == 1 ? "1 entry" : $"{_logEntries.Count} entries";
+        LayoutLogPanel();
+    }
+
+    private static string FormatLogLine(LogEntry entry)
+    {
+        return $"[{entry.Time:HH:mm:ss}] {entry.Message}";
+    }
+
+    private void RebuildLogBox()
+    {
+        _logBox.Text = string.Join(Environment.NewLine, _logEntries.Select(FormatLogLine)) + (_logEntries.Count > 0 ? Environment.NewLine : string.Empty);
+        ScrollLogToEnd();
+    }
+
+    private void ScrollLogToEnd()
+    {
+        if (!_logBox.IsHandleCreated)
+        {
+            return;
+        }
+
+        _logBox.SelectionStart = _logBox.TextLength;
+        _logBox.SelectionLength = 0;
+        _logBox.ScrollToCaret();
+    }
+
+    private void ClearLog()
+    {
+        _logEntries.Clear();
+        _logBox.Clear();
+        _logCountLabel.Text = "0 entries";
+        LayoutLogPanel();
+    }
+
+    private void ToggleLog()
+    {
+        _logExpanded = !_logExpanded;
+        _logBox.Visible = _logExpanded;
+        _logToggleButton.Text = _logExpanded ? "Hide log" : "Show log";
+        LayoutRoot();
+        if (_logExpanded)
+        {
+            ScrollLogToEnd();
+            _logBox.Focus();
+        }
+    }
+
+    // ---- Exit handling ----
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        if (_busy)
+        {
+            e.Cancel = true;
+            if (!_closeRequested)
+            {
+                _closeRequested = true;
+                SafeLog(LogLevel.Info, "Finishing the current action before closing...");
+            }
+
+            return;
+        }
+
+        _timer.Stop();
+
+        if (_engine.HasPendingRestore)
+        {
+            Cursor = Cursors.WaitCursor;
+            SafeLog(LogLevel.Info, "Restoring Windows before exit...");
+            RestoreResult result;
+            try
+            {
+                result = _engine.Restore(emergency: true);
+            }
+            catch (Exception ex)
+            {
+                result = new RestoreResult(false, 0, 0, false, 1);
+                SafeLog(LogLevel.Error, "Restore on exit failed: " + ex.Message);
+            }
+
+            Cursor = Cursors.Default;
+            if (!result.FullyRestored)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        this,
+                        "Some items could not be restored before exit.\n\nGame Optimizer kept a backup in %APPDATA%\\GameOptimizer\\state.json and will offer to finish the restore the next time you open it.",
+                        "Game Optimizer",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch
+                {
+                    // Closing must continue even if the message cannot be shown.
+                }
+            }
+        }
+
+        _closing = true;
+    }
+}

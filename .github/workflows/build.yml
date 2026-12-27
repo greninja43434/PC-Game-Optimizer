@@ -1,0 +1,86 @@
+name: Build Game Optimizer
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build standalone GameOptimizer.exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore packages
+        run: dotnet restore GameOptimizer.sln
+
+      - name: Run core tests
+        run: dotnet test tests/GameOptimizer.Core.Tests/GameOptimizer.Core.Tests.csproj -c Release --no-restore --verbosity normal
+
+      - name: Publish single-file GameOptimizer.exe
+        run: >-
+          dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          -p:DebugSymbols=false
+          -o dist
+
+      - name: Verify standalone output
+        shell: pwsh
+        run: |
+          $exe = "dist/GameOptimizer.exe"
+          if (-not (Test-Path $exe)) { throw "GameOptimizer.exe was not produced." }
+          $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+          Write-Host "Built $exe ($size MB)"
+          Get-ChildItem dist | Format-Table Name, Length
+          $extras = Get-ChildItem dist -File | Where-Object { $_.Name -ne "GameOptimizer.exe" }
+          if ($extras) { Write-Warning ("Extra files in dist: " + ($extras.Name -join ", ")) }
+
+      - name: Upload GameOptimizer.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameOptimizer-win-x64
+          path: dist/GameOptimizer.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach GameOptimizer.exe to GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-build.${{ github.run_number }}
+          name: Game Optimizer v1.0.0 (Build ${{ github.run_number }})
+          body: |
+            ## Game Optimizer standalone build
+
+            - **File:** `GameOptimizer.exe`
+            - **Platform:** Windows 10 / 11 (64-bit)
+            - **Size:** single file, no installer, no .NET runtime needed
+            - **Commit:** ${{ github.sha }}
+            - **Workflow run:** #${{ github.run_number }}
+
+            ### How to run
+
+            1. Download `GameOptimizer.exe` from the Assets section of this release.
+            2. Double-click it. Accept the User Account Control prompt (Game Optimizer needs administrator rights to change power plans and pause services).
+            3. If Windows SmartScreen shows a warning, click **More info**, then **Run anyway**. This build is not code-signed; every line of source and the build workflow are in this repository, so you can inspect or build it yourself.
+
+            Closed apps are not reopened by Restore. Power plan and paused services are restored automatically. See the README for full details.
+          files: dist/GameOptimizer.exe
+          fail_on_unmatched_files: true
