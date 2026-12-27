@@ -3,10 +3,10 @@
 ; Program Files, adds Start Menu and Desktop shortcuts, and registers an uninstaller.
 ;
 ; Build (from the repository root, after dotnet publish -o dist):
-;   ISCC.exe /DMyAppVersion=1.1.0 /DMyBuild=3 installer\GameOptimizer.iss
+;   ISCC.exe /DMyAppVersion=1.2.0 /DMyBuild=3 installer\GameOptimizer.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.2.0"
 #endif
 
 #ifndef MyBuild

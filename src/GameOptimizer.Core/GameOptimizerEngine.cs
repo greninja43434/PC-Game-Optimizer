@@ -18,6 +18,7 @@ public sealed class GameOptimizerEngine
     private readonly IRegistryTweaker? _registry;
     private readonly IQosPolicyService? _qos;
     private readonly object _gate = new();
+    private readonly Dictionary<int, string> _boostedGames = new();
     private StateBackup _state;
 
     /// <summary>Raised for every engine action. May be raised from a background thread.</summary>
@@ -77,6 +78,18 @@ public sealed class GameOptimizerEngine
             lock (_gate)
             {
                 return _state.HasPendingRestore;
+            }
+        }
+    }
+
+    /// <summary>True while one or more game processes are boosted by this session.</summary>
+    public bool HasBoostedGames
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _boostedGames.Count > 0;
             }
         }
     }
@@ -204,6 +217,11 @@ public sealed class GameOptimizerEngine
             }
         }
 
+        lock (_gate)
+        {
+            _boostedGames.Clear();
+        }
+
         // Record that Game Mode is active before any change is made.
         Update(s =>
         {
@@ -218,6 +236,7 @@ public sealed class GameOptimizerEngine
             s.AppliedPowerPlanName = null;
             s.SuspendedProcesses.Clear();
             s.LoweredPriorityApps.Clear();
+            s.LoweredAffinity.Clear();
             s.DefenderTasksPaused.Clear();
             s.TelemetryTasksPaused.Clear();
             s.RegistryChanges.Clear();
@@ -651,20 +670,144 @@ public sealed class GameOptimizerEngine
 
         foreach (var game in RunningGames(monitoredGames))
         {
+            TryBoostGameNow(game, boost);
+        }
+    }
+
+    /// <summary>
+    /// Boosts a running game that Game Mode has not boosted yet. Records the process so the session can report
+    /// when it closes and can put its priority back.
+    /// </summary>
+    private bool TryBoostGameNow(ProcessSnapshot game, BoostOptions boost)
+    {
+        if (_tweaker == null)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_boostedGames.ContainsKey(game.Pid))
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            if (_tweaker.TryBoostGame(game.Pid, highPriority: !boost.UseAboveNormalForGames, affinityMask: boost.GameCoreMask, out var error))
+            {
+                lock (_gate)
+                {
+                    _boostedGames[game.Pid] = game.Name;
+                }
+
+                var priority = boost.UseAboveNormalForGames ? "Above Normal" : "High";
+                var mask = boost.GameCoreMask > 0 ? $" on CPU mask 0x{boost.GameCoreMask:X}" : string.Empty;
+                LogSuccess($"Game boost: {game.Name} set to {priority} priority{mask} with no power throttling. It returns to Normal when the game closes.");
+                return true;
+            }
+
+            if (error != null)
+            {
+                LogWarning($"Game boost could not be fully applied to {game.Name}: {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"Game boost failed for {game.Name}: {ex.Message}");
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Called while Game Mode is active: boosts games that start later, and reports when a boosted game closes.
+    /// A closed process needs no priority change because Windows removes it.
+    /// </summary>
+    public void RefreshRunningGames(BoostOptions boost, IReadOnlyCollection<string> monitoredGames)
+    {
+        if (_tweaker == null)
+        {
+            return;
+        }
+
+        var running = RunningProcesses();
+        List<KeyValuePair<int, string>> tracked;
+        lock (_gate)
+        {
+            tracked = _boostedGames.ToList();
+        }
+
+        foreach (var pair in tracked)
+        {
+            if (running.Any(p => p.Pid == pair.Key))
+            {
+                continue;
+            }
+
+            lock (_gate)
+            {
+                _boostedGames.Remove(pair.Key);
+            }
+
+            LogInfo($"Game closed: {pair.Value}. Its priority is back to Normal.");
+        }
+
+        if (!boost.BoostGameProcess)
+        {
+            return;
+        }
+
+        var games = SettingsStore.NormalizeList(monitoredGames);
+        if (games.Count == 0)
+        {
+            return;
+        }
+
+        var set = new HashSet<string>(games, StringComparer.Ordinal);
+        foreach (var game in running.Where(p => set.Contains(p.Name)))
+        {
+            TryBoostGameNow(game, boost);
+        }
+    }
+
+    private void RestoreBoostedGames()
+    {
+        List<KeyValuePair<int, string>> tracked;
+        lock (_gate)
+        {
+            tracked = _boostedGames.ToList();
+            _boostedGames.Clear();
+        }
+
+        if (tracked.Count == 0 || _tweaker == null)
+        {
+            return;
+        }
+
+        var running = RunningProcesses();
+        foreach (var pair in tracked)
+        {
+            if (!running.Any(p => p.Pid == pair.Key))
+            {
+                continue;
+            }
+
             try
             {
-                if (_tweaker.TryBoostGame(game.Pid, out var error))
+                if (_tweaker.TrySetPriority(pair.Key, System.Diagnostics.ProcessPriorityClass.Normal, out var error))
                 {
-                    LogSuccess($"Game boost: {game.Name} set to High priority with no power throttling.");
+                    LogInfo($"Normal priority restored for {pair.Value}.");
                 }
-                else if (error != null)
+                else if (!string.IsNullOrEmpty(error))
                 {
-                    LogWarning($"Game boost could not be fully applied to {game.Name}: {error}");
+                    LogWarning($"Could not restore normal priority for {pair.Value}: {error}");
                 }
             }
             catch (Exception ex)
             {
-                LogWarning($"Game boost failed for {game.Name}: {ex.Message}");
+                LogWarning($"Could not restore normal priority for {pair.Value}: {ex.Message}");
             }
         }
     }
@@ -903,12 +1046,124 @@ public sealed class GameOptimizerEngine
                     }
                 });
                 LogSuccess($"Lowered priority: {app} (the game gets CPU first).");
+                if (boost.KeepBackgroundOffCoreZero)
+                {
+                    foreach (var process in matches)
+                    {
+                        MoveOffCoreZero(app, process.Pid);
+                    }
+                }
             }
             else if (lastError != null)
             {
                 LogWarning($"Could not lower priority for {app}: {lastError}");
             }
         }
+    }
+
+    /// <summary>
+    /// Keeps a heavy background app off CPU core 0 so the game's main thread has the first core free.
+    /// The previous mask is saved so Restore can put it back.
+    /// </summary>
+    private void MoveOffCoreZero(string app, int pid)
+    {
+        if (_tweaker == null)
+        {
+            return;
+        }
+
+        var mask = CpuMasks.AllExceptCoreZero(Environment.ProcessorCount);
+        if (mask <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_tweaker.TryGetAffinity(pid, out var previous, out var readError))
+            {
+                if (!string.IsNullOrEmpty(readError))
+                {
+                    LogWarning($"Could not read the CPU affinity of {app}: {readError}");
+                }
+
+                return;
+            }
+
+            if (previous == mask)
+            {
+                return;
+            }
+
+            Update(s =>
+            {
+                if (!s.LoweredAffinity.Any(a => a.Pid == pid))
+                {
+                    s.LoweredAffinity.Add(new AffinityChange(pid, app, previous));
+                }
+            });
+            if (_tweaker.TrySetAffinity(pid, mask, out var error))
+            {
+                LogInfo($"{app} moved off core 0 while Game Mode is active.");
+            }
+            else
+            {
+                RemoveAffinity(pid);
+                if (!string.IsNullOrEmpty(error))
+                {
+                    LogWarning($"Could not move {app} off core 0: {error}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            RemoveAffinity(pid);
+            LogWarning($"Could not move {app} off core 0: {ex.Message}");
+        }
+    }
+
+    private void RestoreLoweredAffinities(ref int failed)
+    {
+        var state = GetState();
+        foreach (var item in state.LoweredAffinity.ToList())
+        {
+            if (_tweaker == null)
+            {
+                RemoveAffinity(item.Pid);
+                continue;
+            }
+
+            var alive = RunningProcesses().Any(p => p.Pid == item.Pid);
+            if (!alive)
+            {
+                RemoveAffinity(item.Pid);
+                continue;
+            }
+
+            try
+            {
+                if (_tweaker.TrySetAffinity(item.Pid, item.PreviousMask, out var error))
+                {
+                    RemoveAffinity(item.Pid);
+                    LogInfo($"Restored CPU affinity for {item.Name}.");
+                }
+                else
+                {
+                    failed++;
+                    LogError($"Could not restore CPU affinity for {item.Name}: {error ?? "access denied"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                LogError($"Could not restore CPU affinity for {item.Name}: {ex.Message}");
+            }
+        }
+    }
+
+    private void RemoveAffinity(int pid)
+    {
+        Update(s => s.LoweredAffinity.RemoveAll(a => a.Pid == pid));
     }
 
     private void ResumeSuspendedProcesses(ref int failed)
@@ -1319,7 +1574,9 @@ public sealed class GameOptimizerEngine
         }
 
         ResumeSuspendedProcesses(ref failedServices);
+        RestoreBoostedGames();
         RestoreLoweredPriorities(ref failedServices);
+        RestoreLoweredAffinities(ref failedServices);
         ResumeDefenderTasks(ref failedServices);
         ResumeTelemetryTasks(ref failedServices);
         RestoreMouseTweaks(ref failedServices);

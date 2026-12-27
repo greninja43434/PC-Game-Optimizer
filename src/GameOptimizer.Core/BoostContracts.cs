@@ -11,6 +11,20 @@ public sealed record RegistryChange(string KeyPath, string ValueName, bool HadVa
 /// <summary>A background process paused by Game Mode (for example a cloud sync app).</summary>
 public sealed record SuspendedProcess(int Pid, string Name);
 
+/// <summary>CPU affinity of a background app changed while Game Mode is active, kept so Restore can put it back.</summary>
+public sealed record AffinityChange(int Pid, string Name, long PreviousMask);
+
+/// <summary>Result of an on-demand cache clean.</summary>
+public sealed record CacheCleanResult(
+    int FilesDeleted,
+    long BytesFreed,
+    int FilesSkipped,
+    IReadOnlyList<string> Locations,
+    string? Error)
+{
+    public double MegabytesFreed => BytesFreed / (1024.0 * 1024.0);
+}
+
 /// <summary>Result of checking which drive a game's executable is on.</summary>
 public sealed record DriveCheck(string ExeName, string? ExePath, string Drive, string Kind, string Message);
 
@@ -75,6 +89,16 @@ public sealed class BoostOptions
     public IReadOnlyList<string> CloudSyncApps { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> LowerPriorityApps { get; init; } = Array.Empty<string>();
     public bool BoostGameProcess { get; init; }
+
+    /// <summary>Use Above Normal priority for games instead of High. Realtime is never used.</summary>
+    public bool UseAboveNormalForGames { get; init; }
+
+    /// <summary>Limit the game process to this CPU mask. Zero means all cores.</summary>
+    public long GameCoreMask { get; init; }
+
+    /// <summary>Move low-priority background apps off CPU core 0 while Game Mode is active.</summary>
+    public bool KeepBackgroundOffCoreZero { get; init; }
+
     public bool MouseTweaks { get; init; }
     public bool PauseDefenderScans { get; init; }
     public bool PauseTelemetryTasks { get; init; }
@@ -131,8 +155,17 @@ public interface IProcessTweaker
 {
     bool TrySetPriority(int pid, ProcessPriorityClass priority, out string? error);
 
-    /// <summary>Sets High priority, raises threads to Above Normal and turns off power throttling for one game process.</summary>
-    bool TryBoostGame(int pid, out string? error);
+    /// <summary>
+    /// Raises a game process for play: High priority (or Above Normal when highPriority is false),
+    /// raises threads to Above Normal on High, turns off power throttling and sets a CPU mask when it is above zero.
+    /// </summary>
+    bool TryBoostGame(int pid, bool highPriority, long affinityMask, out string? error);
+
+    /// <summary>Reads the CPU affinity mask of one process.</summary>
+    bool TryGetAffinity(int pid, out long mask, out string? error);
+
+    /// <summary>Sets the CPU affinity mask of one process.</summary>
+    bool TrySetAffinity(int pid, long mask, out string? error);
 
     bool TrySuspend(int pid, out string? error);
 
@@ -182,6 +215,12 @@ public interface IRegistryTweaker
     bool? IsHardwareSchedulingOn();
 
     bool TrySetHardwareScheduling(bool on, out string? error);
+}
+
+/// <summary>Deletes stale GPU shader caches and old temporary files on demand. Never throws.</summary>
+public interface ICacheCleaner
+{
+    CacheCleanResult Clean(bool includeTemp);
 }
 
 /// <summary>Marks a game's network traffic with high priority (DSCP 46) while Game Mode is active.</summary>

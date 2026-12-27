@@ -5,11 +5,11 @@
 [![Build Game Optimizer](https://github.com/greninja43434/PC-Game-Optimizer/actions/workflows/build.yml/badge.svg)](https://github.com/greninja43434/PC-Game-Optimizer/actions/workflows/build.yml)
 
 Game Optimizer is a lightweight, open-source game booster for Windows 10 and Windows 11.
-GitHub Actions compiles it into a **Windows installer, `GameOptimizer-Setup-1.1.0.exe`**, and a portable **`GameOptimizer.exe`**.
+GitHub Actions compiles it into a **Windows installer, `GameOptimizer-Setup-1.2.0.exe`**, and a portable **`GameOptimizer.exe`**.
 The installer puts Game Optimizer in Program Files, adds Start Menu and Desktop shortcuts, and adds an uninstaller. No .NET download is needed.
 
 - **Language:** C# (.NET 8, Windows Forms)
-- **Output:** `GameOptimizer-Setup-1.1.0.exe` (installer, Inno Setup) and `GameOptimizer.exe` (portable single file, about 71 MB)
+- **Output:** `GameOptimizer-Setup-1.2.0.exe` (installer, Inno Setup) and `GameOptimizer.exe` (portable single file, about 71 MB)
 - **Platform:** Windows 10 (64-bit) and Windows 11
 - **License:** MIT
 
@@ -22,16 +22,21 @@ The installer puts Game Optimizer in Program Files, adds Start Menu and Desktop 
 | **One-click Game Mode** | Switches to High Performance or Ultimate Performance (if available), pauses non-critical background services, closes the apps you selected, and trims unused working-set RAM. |
 | **Restore Windows** | Switches back to your previous power plan and restarts every service that Game Mode paused. |
 | **Emergency restore** | Game Mode is restored when you exit the app normally. A JSON backup in `%APPDATA%\GameOptimizer\state.json` lets the app recover and finish restoring after a crash or forced close. |
-| **Safe process manager** | Sortable live list of your processes with Name, RAM (MB), CPU (%), and protection status. Check or uncheck which apps Game Mode closes. Preferences are saved locally. |
+| **Safe process manager** | Sortable live list of your processes with app icons, right-aligned monospace RAM (MB) and CPU (%) columns, row hover highlight and a compact STATUS column. Check or uncheck which apps Game Mode closes. Preferences are saved locally. |
 | **Protected whitelist** | Built-in, non-removable protection for Windows core processes, anti-cheat tools, GPU/audio drivers and Game Optimizer itself. An editable list protects Steam, Epic Games Launcher and Discord by default (you can uncheck them) and any process you add. Games in your game list are always protected. |
 | **Auto-Detect Game Mode** | Optional. Add your game `.exe` names; Game Mode starts when a game launches and Windows is restored when it closes. |
 | **Clear RAM** | Trims background process working sets with `EmptyWorkingSet` / `SetProcessWorkingSetSize`, clears the Windows standby memory list, and shows free RAM before and after in MB. |
 | **Auto RAM clean** | Optional (on by default). While a game from your list runs, background memory and the standby list are cleaned every 5 minutes. The game itself is never trimmed. |
-| **Boost tab** | Extra steps for FPS, input delay and stutters: game priority and 0.5 ms timer, power throttling off for games, mouse acceleration off, per-game GPU preference and fullscreen optimizations off, Defender scans and Windows tips/telemetry tasks paused, cloud sync paused, network priority (DSCP 46), lower priority apps, hidden helper apps, page file size, SSD or HDD check, GPU hardware scheduling switch, ping test. On by default; each step can be turned off. |
+| **Boost tab** | Extra steps for FPS, input delay and stutters: game priority (High or Above Normal, never Realtime), safe game core mask, background apps kept off core 0, 0.5 ms timer, power throttling off for games, mouse acceleration off, per-game GPU preference and fullscreen optimizations off, Defender scans and Windows tips/telemetry tasks paused, cloud sync paused, network priority (DSCP 46), lower priority apps, hidden helper apps, overlay and recorder presets, shader and temp cache cleanup, page file size, SSD or HDD check, GPU hardware scheduling switch, ping test. On by default; each step can be turned off. |
+| **Game priority and CPU cores** | While Game Mode is active, each running game from your list gets High priority (or Above Normal if you pick the safer option), Above Normal threads and no power throttling. You can also limit the game to a safe core mask, for example all cores except core 0 or the first half of cores. A game that starts later is boosted too. When the game closes, the log says its priority is back to Normal, and Restore puts a still-running game back to Normal. Realtime is never used. |
+| **Overlay and recorder presets** | One-click checkbox groups on the Boost tab add common frame-pacing and RAM hogs to the close list: browsers and web apps (Chrome, Edge, WebView2, Firefox, Opera, Brave), chat and voice apps (Discord, Teams, Slack, Telegram and more), recorders and overlays (OBS, Medal, Overwolf, Xbox Game Bar, Wallpaper Engine) and RGB/hardware controllers (iCUE, Armoury Crate, G HUB, OpenRGB, SignalRGB, MSI Afterburner). |
+| **Profile presets** | Two one-click buttons in the Game Mode card. **Competitive**: closes browsers, chat, overlays, RGB apps and hidden helpers, and keeps low-priority apps off core 0. **Chill**: keeps browsers, chat, voice and overlays open, and keeps Discord, Steam and Epic protected. Your game list is never added to the close list. |
+| **Shader and temp cache cleanup (on demand)** | A button on the Boost tab clears stale DirectX, Vulkan and GPU driver shader caches (D3DSCache, NVIDIA, AMD, Intel) and temporary files older than 7 days. It never runs during a game and is not part of the 5-minute auto loop. Locked files are skipped and counted. |
 | **Startup apps tab** | Lists apps that start with Windows (registry Run keys and Startup folders). Uncheck one to stop it from starting; Game Optimizer keeps a backup and turns it back on with one click. |
 | **FPS log and benchmark** | While Game Mode runs with a game from your list, frames are recorded and logged (average FPS, 1% low FPS, frame time) to `%APPDATA%\GameOptimizer\fps`. A 30 s off / 30 s on benchmark shows the difference. |
-| **Live stats header** | CPU %, GPU load, VRAM used / total, RAM used / total in GB, and the active power plan, updated every 2 seconds. |
+| **Live stats header** | CPU %, GPU load, VRAM used / total, RAM used / total in GB, and the active power plan, updated every 2 seconds. CPU, GPU, VRAM and Memory cards have a thin progress bar along the bottom edge. The Memory card turns amber above 85% and red above 90%. When the PC does not report GPU or VRAM numbers, the card shows a dim **N/A**. |
 | **Dry run / preview** | Shows exactly which power plan change, services, apps and memory trim will happen before anything runs. |
+| **Clear visual style** | Dark theme with small vector icons on the tabs and main buttons. The main button has a crisp indigo border when idle and a green border while Game Mode is active. Tab buttons have icons (list, radar, bolt, power, shield). The CLEAR RAM result shows in a pill badge. |
 | **Activity log** | Collapsible timestamped log (for example `[14:02:11] Closed Google Chrome (1,240 MB freed).`) with a Clear button. |
 
 Game Optimizer uses standard Windows APIs only. With the default settings, Game Mode changes the power plan, stops the services listed below, closes the selected apps, and also runs the Boost steps that are on by default (cloud sync paused, Defender scans and Windows tips/telemetry tasks paused, game boost, mouse tweaks, game graphics, network priority, auto RAM clean). Every step is listed in the table below; every Boost step can be turned off on the Boost tab. All game settings are put back by **Restore Windows**. The GPU hardware scheduling switch and the page file button are separate user actions with their own undo. It never edits the hosts file or DNS, never disables services permanently and never breaks Windows Update.
@@ -57,8 +62,8 @@ To start a build by hand:
 
 A push to `main` (or a manual run on `main`) does three things:
 
-- uploads `GameOptimizer.exe` and `GameOptimizer-Setup-1.1.0.exe` as workflow artifacts,
-- creates a GitHub Release named `Game Optimizer v1.1.0 (Build N)`,
+- uploads `GameOptimizer.exe` and `GameOptimizer-Setup-1.2.0.exe` as workflow artifacts,
+- creates a GitHub Release named `Game Optimizer v1.2.0 (Build N)`,
 - attaches the installer and the portable exe to that release.
 
 ### Step 2 - Download
@@ -67,8 +72,8 @@ A push to `main` (or a manual run on `main`) does three things:
 
 1. Open the repository main page: `https://github.com/greninja43434/PC-Game-Optimizer`
 2. On the right side, click **Releases** (direct link: `https://github.com/greninja43434/PC-Game-Optimizer/releases`).
-3. Click the newest release, **Game Optimizer v1.1.0 (Build N)**.
-4. Under **Assets**, click **`GameOptimizer-Setup-1.1.0.exe`** (installer) or **`GameOptimizer.exe`** (portable). The download starts immediately.
+3. Click the newest release, **Game Optimizer v1.2.0 (Build N)**.
+4. Under **Assets**, click **`GameOptimizer-Setup-1.2.0.exe`** (installer) or **`GameOptimizer.exe`** (portable). The download starts immediately.
 
 **Option B - From the Actions run**
 
@@ -79,7 +84,7 @@ A push to `main` (or a manual run on `main`) does three things:
 
 ### Step 3 - Install it (recommended)
 
-1. Double-click `GameOptimizer-Setup-1.1.0.exe`.
+1. Double-click `GameOptimizer-Setup-1.2.0.exe`.
 2. Windows asks for administrator rights (User Account Control). Click **Yes**.
 3. Click through the setup steps. Game Optimizer installs to `Program Files\Game Optimizer` and adds a **Start Menu** shortcut and a **Desktop** shortcut (the desktop shortcut is checked by default).
 4. On the last page, keep **Launch Game Optimizer** checked and click **Finish**.
@@ -101,7 +106,8 @@ A push to `main` (or a manual run on `main`) does three things:
 2. **Try dry run first (optional).** Tick **Dry run - preview changes first** in the Game Mode card. The main button changes to **PREVIEW GAME MODE**. It shows the exact power plan change, services to pause, apps to close and memory trim. Nothing changes until you click **Start Game Mode** inside the preview.
 3. **Start Game Mode.** Click **START GAME MODE**. The header badge changes to **GAME MODE ACTIVE** and the button changes to **RESTORE WINDOWS**.
 4. **Finish.** Click **RESTORE WINDOWS** (or just close Game Optimizer). The previous power plan returns and paused services start again. Closed apps are not reopened.
-5. **Clear RAM anytime.** Click **CLEAR RAM** in the Memory Cleaner card. The card and the log show free RAM in MB before and after.
+5. **Clear RAM anytime.** Click **CLEAR RAM** in the Memory Cleaner card. The pill badge and the log show free RAM in MB before and after.
+6. **Pick a profile (optional).** In the Game Mode card, click **Competitive** (max FPS: close extra apps, keep background apps off core 0) or **Chill** (keep Discord and the browser open). Any later change to a boost setting marks the profile as Custom again.
 
 Tip: click **Show log** at the bottom to see every action with a timestamp. Click **Clear** to empty the log.
 
@@ -118,12 +124,12 @@ Tip: click **Show log** at the bottom to see every action with a timestamp. Clic
 | **Cloud sync** | When **Pause cloud sync** is on, OneDrive, Dropbox, Google Drive and iCloud processes are suspended (paused), not closed, so they stop uploading. | The same processes are resumed. |
 | **Defender scheduled scans** | When **Pause Defender scheduled scans** is on, the Defender scan tasks under `\Microsoft\Windows\Windows Defender` that are not already off are disabled, and only those are recorded. | The same tasks are enabled again. |
 | **Windows tips and telemetry tasks** | When **Pause Windows tips and telemetry tasks** is on, background tasks such as Compatibility Appraiser, ProgramDataUpdater, CEIP Consolidator and Feedback Siuf tasks that are not already off are disabled, and only those are recorded. | The same tasks are enabled again. |
-| **Game boost** | When **Boost running games** is on: running games from your list get High priority, Above Normal threads and no power throttling (EcoQoS off); the system timer is raised to 0.5 ms. | The system timer is released and restored. Game priority ends with the game process. |
+| **Game boost** | When **Boost running games** is on: running games from your list get High priority (or Above Normal if selected), Above Normal threads on High, no power throttling (EcoQoS off), and the chosen safe core mask if one is set. The system timer is raised to 0.5 ms. A game that starts while Game Mode is already active is boosted on the next 2-second check; when it closes, the log reports that its priority is back to Normal. | The system timer is released and restored and a still-running game is put back to Normal priority. A closed game process is gone, so nothing is left to change. |
 | **Mouse tweaks** | Windows mouse acceleration is turned off while Game Mode is active. | Your previous mouse thresholds and acceleration are restored. |
 | **Game graphics** | For a running game from your list, its `UserGpuPreferences` value is set to High performance and its `AppCompatFlags\Layers` value gets `DISABLEDXMAXIMIZEDWINDOWEDMODE` (fullscreen optimizations off). Previous values are saved first. | The previous registry values are written back, or removed if the game had none. |
 | **Network priority** | A QoS policy named `GameOptimizer-<game>.exe` marks the running game's traffic with DSCP 46 through the built-in `NetQos` cmdlets. | The policy is removed again. |
-| **Lower priority apps** | Apps on your list (browsers, torrent apps by default) get Below Normal priority so the game gets CPU first. Protected apps and games are skipped. | Normal priority is restored for the running apps. |
-| **Hidden helpers** | Updaters and crash reporters you checked on the Boost tab are closed along with the selected apps (for example Google Update and Microsoft Edge Update). | Not restored. |
+| **Lower priority apps** | Apps on your list (browsers, torrent apps by default) get Below Normal priority so the game gets CPU first. When **Keep low-priority background apps off core 0** is on, they also move to all cores except core 0 (the old CPU mask is saved first). Protected apps and games are skipped. | Normal priority and the previous CPU affinity are restored for the running apps. |
+| **Hidden helpers** | Updaters and crash reporters you checked on the Boost tab, plus any overlay or recorder preset group you checked, are closed along with the selected apps (for example Google Update, Microsoft Edge Update, Chrome, Discord, OBS or iCUE). | Not restored. |
 
 Every Boost step is optional and can be turned off on the Boost tab. A step that fails (for example access denied or a missing Windows feature) logs a warning, is removed from the restore list, and never stops the rest.
 
@@ -144,7 +150,7 @@ You can uncheck any of them in the Processes tab or the Boost tab. Unchecked app
 - No hidden or permanent changes. Game Mode registry writes are listed above and are put back by Restore. The GPU hardware scheduling switch is a separate action. A page file change stays until you click **Restore old page file** (the old value is kept in `pagefile-backup.json`).
 - No permanent disabling of services, scheduled tasks or Windows Update.
 - No hosts file edits, DNS changes, driver changes or overclocking.
-- No deletion of system files, caches or restore points.
+- No deletion of system files or restore points. Shader and old temp caches are cleared only when you click the cache button on the Boost tab.
 - No telemetry, no accounts, no auto-updates. The only network use is the ping test you start yourself (8 ICMP pings to `1.1.1.1`).
 
 ---
@@ -190,8 +196,8 @@ Now Game Optimizer checks for these `.exe` names every 2 seconds:
 
 ## RAM cleaner and live stats
 
-- **Stats header:** CPU usage, GPU load, VRAM used / total, RAM used / total (GB) and the active power plan refresh every 2 seconds with a single background sample. GPU numbers come from the standard Windows GPU performance counters; when a PC or driver has no such counters, the card shows a dash. GPU temperature is not shown because Windows has no standard GPU temperature counter. The timer skips a beat when the previous one is still running or Game Mode is busy.
-- **Clear RAM:** opens background processes it is allowed to touch and calls `EmptyWorkingSet`. If that fails it tries `SetProcessWorkingSetSize`. Then it clears the Windows standby memory list (cached file data) with `NtSetSystemInformation`. It shows free physical RAM before and after in MB, both in the Memory Cleaner card and in the log.
+- **Stats header:** CPU usage, GPU load, VRAM used / total, RAM used / total (GB) and the active power plan refresh every 2 seconds with a single background sample. The CPU, GPU, VRAM and Memory cards draw a thin progress bar from the same sample. The Memory card and bar turn amber above 85% and red above 90%. GPU numbers come from the standard Windows GPU performance counters; when a PC or driver has no such counters, the cards show a dim **N/A**. GPU temperature is not shown because Windows has no standard GPU temperature counter. The timer skips a beat when the previous one is still running or Game Mode is busy.
+- **Clear RAM:** opens background processes it is allowed to touch and calls `EmptyWorkingSet`. If that fails it tries `SetProcessWorkingSetSize`. Then it clears the Windows standby memory list (cached file data) with `NtSetSystemInformation`. It shows free physical RAM before and after in MB in a pill badge in the Memory Cleaner card and in the log.
 - **Auto RAM clean:** while a game from your Auto-Detect list runs, the same clean runs every 5 minutes and writes an info line to the log. Games, anti-cheat, Windows core processes and this app are never trimmed.
 - Trimming working sets makes Windows page out unused memory. It is safe and reversible: Windows pages the memory back in when an app needs it again.
 
@@ -203,7 +209,7 @@ Open the **Boost** tab for the extra performance steps. All game-related steps a
 
 | Section | What it does |
 | --- | --- |
-| **Game boost** | High priority, Above Normal threads and power throttling off for running games from your list, plus a 0.5 ms system timer. |
+| **Game boost** | High priority (or Above Normal, chosen in the **Game priority** list), Above Normal threads, power throttling off for running games from your list, plus a 0.5 ms system timer. **Game CPU cores** limits the game to a safe core mask: all cores, all except core 0, first half or second half of the cores (shown only when the PC has 4 or more logical cores). Realtime is never used. **Keep low-priority background apps off core 0** moves those apps off core 0 while Game Mode is active and restores their CPU mask on Restore. |
 | **Mouse tweaks** | Turns Windows mouse acceleration off while Game Mode is active and restores it on Restore. |
 | **Game graphics** | Sets the High performance GPU preference and turns off fullscreen optimizations for each running game from your list. Tip shown in the app: pick **Fullscreen (exclusive)** in the game's own video settings for the lowest input delay. |
 | **Network priority** | Marks the running game's packets with DSCP 46 through a per-game QoS policy. Your router must respect DSCP for the full effect. |
@@ -213,9 +219,11 @@ Open the **Boost** tab for the extra performance steps. All game-related steps a
 | **Windows tips and telemetry tasks** | Disables Windows tips and telemetry background tasks (Compatibility Appraiser, ProgramDataUpdater, CEIP Consolidator, UsbCeip, Feedback Siuf) while playing and enables the same tasks again on Restore. |
 | **Lower priority apps** | Apps on your list get Below Normal priority while Game Mode is active. Add or remove apps with one click. |
 | **Hidden helpers** | Pick updaters and crash reporters that Game Mode should close. |
+| **Overlay and recorder presets** | Four checkbox groups that add whole sets of common frame-pacing and RAM hogs to the close list in one click: browsers and web apps, chat and voice apps, recorders and overlays, and RGB/hardware controllers. Uncheck a group to remove its apps again. |
 | **GPU hardware scheduling** | Shows if Hardware-Accelerated GPU Scheduling is on. One button turns it on or off; a restart is needed. This Windows setting is separate from Game Mode. |
 | **Page file** | Shows the current page file entries and can set the page file on a chosen fixed drive to 8, 16, 24 or 32 GB (initial and maximum size). It takes effect after a restart. The change is not part of Game Mode: it stays until you click **Restore old page file**, which puts the first saved value back. The undo record is kept in `pagefile-backup.json`. |
 | **Game drives** | Checks which drive each running game is on. Game Mode warns in the log at start when a game sits on a hard disk (HDD); the **Check game drives** button runs the check on demand. |
+| **Shader and temp cache cleanup (on demand)** | **Clear shader and temp caches** deletes files in the DirectX shader cache, the DirectX/Vulkan caches of NVIDIA, AMD and Intel, and files in `%TEMP%` older than 7 days. It shows how many files were removed, how many MB were freed and how many files were in use and skipped. It never runs during a game and is not part of the auto loop. |
 | **FPS log and benchmark** | See below. |
 
 ### FPS log and benchmark
@@ -240,7 +248,7 @@ Game Optimizer keeps everything inside `%APPDATA%\GameOptimizer`:
 | File | Purpose |
 | --- | --- |
 | `settings.json` | Your checked apps, whitelist, auto-detect list, Boost choices, toggle states and dry-run choice. |
-| `state.json` | Backup of the active Game Mode session: previous power plan, applied plan, paused services, suspended apps, lowered priority apps, paused Defender and Windows tips/telemetry tasks, game graphics registry values, QoS policies, mouse and timer settings, start time and whether Auto-Detect started it. |
+| `state.json` | Backup of the active Game Mode session: previous power plan, applied plan, paused services, suspended apps, lowered priority apps, app CPU affinity changes, paused Defender and Windows tips/telemetry tasks, game graphics registry values, QoS policies, mouse and timer settings, start time and whether Auto-Detect started it. |
 | `pagefile-backup.json` | The old page file value, so **Restore old page file** can undo a page file change. Kept until you use that button. |
 | `state.json.corrupt` | Only created when `state.json` could not be read. The broken file is kept for you. |
 | `startup-backup.json` and `startup-backup\\` | Apps you turned off on the Startup tab, so they can be turned back on. |
@@ -250,7 +258,7 @@ Game Optimizer keeps everything inside `%APPDATA%\GameOptimizer`:
 
 **Unexpected exit (crash, Task Manager, power loss):** the backup is already on disk because Game Optimizer writes each change to `state.json` *before* it makes that change. On the next launch a banner appears: *"Recovery: Game Mode from an earlier run is still active."* Click **Restore now** (or **RESTORE WINDOWS**) to finish the restore.
 
-**Partial restore failure:** if any restore step fails (a service, the power plan, a paused app, a lowered priority, a Defender or Windows task, a graphics value, a network policy, mouse or timer), the item stays in `state.json`, the banner lists what is left, and **Restore** retries it. Nothing is silently dropped.
+**Partial restore failure:** if any restore step fails (a service, the power plan, a paused app, a lowered priority, a CPU affinity, a Defender or Windows task, a graphics value, a network policy, mouse or timer), the item stays in `state.json`, the banner lists what is left, and **Restore** retries it. Nothing is silently dropped.
 
 **Starting again with an unfinished restore:** if a restore could not finish, clicking **START GAME MODE** first tries to finish it. If it still fails, Game Mode does not start, the error is logged and the backup is kept for another retry. An unfinished restore is never overwritten by a new session.
 
@@ -276,10 +284,10 @@ dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-
   -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist
 
 # 3. Build the Windows installer (needs Inno Setup 6: https://jrsoftware.org/isdl.php)
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.1.0 installer\GameOptimizer.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.0 installer\GameOptimizer.iss
 ```
 
-The results are `dist\GameOptimizer.exe` (portable: one file, no installer, no external DLLs or runtime needed) and `installer-out\GameOptimizer-Setup-1.1.0.exe` (installer with Start Menu and Desktop shortcuts and an uninstaller).
+The results are `dist\GameOptimizer.exe` (portable: one file, no installer, no external DLLs or runtime needed) and `installer-out\GameOptimizer-Setup-1.2.0.exe` (installer with Start Menu and Desktop shortcuts and an uninstaller).
 
 The GitHub Actions workflow `.github/workflows/build.yml` runs the same commands on `windows-latest` (Inno Setup is installed with Chocolatey), uploads the artifacts and creates the Release on every push to `main` and on manual `workflow_dispatch`.
 
@@ -300,6 +308,8 @@ The app manifest (`src/GameOptimizer.App/app.manifest`) requests `requireAdminis
 ├── src
 │   ├── GameOptimizer.Core               # Platform-independent logic + Windows API wrappers
 │   │   ├── GameOptimizerEngine.cs       # Activate, Restore, preview, RAM clean, state backup
+│   │   ├── Presets.cs                   # Overlay/recorder presets, Competitive/Chill profiles, CPU masks
+│   │   ├── CacheCleaner.cs              # On-demand GPU shader cache and old temp file cleaner
 │   │   ├── WhitelistPolicy.cs           # Hardcoded groups + user-editable protection rules
 │   │   ├── Models.cs / Stores.cs        # Settings and state JSON, atomic writes
 │   │   ├── WindowsPowerPlanService.cs   # PowrProf power plan API
@@ -314,7 +324,8 @@ The app manifest (`src/GameOptimizer.App/app.manifest`) requests `requireAdminis
 │       ├── Resources.cs                 # Embedded icon and logo loader
 │       └── UI
 │           ├── MainForm*.cs             # Layout, tabs, actions, activity log
-│           ├── ProcessGrid.cs           # Sortable, checkable, owner-drawn process list
+│           ├── ProcessGrid.cs           # Sortable, checkable, owner-drawn process list with icons
+│           ├── ProcessIconCache.cs      # Cached 16 x 16 icons for the process list
 │           ├── PreviewDialog.cs         # Dry-run preview
 │           ├── Controls.cs / Theme.cs   # Dark theme and custom controls
 └── tests/GameOptimizer.Core.Tests       # xUnit tests for engine, whitelist, stores

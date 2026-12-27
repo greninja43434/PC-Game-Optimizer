@@ -14,6 +14,64 @@ internal sealed partial class MainForm
         RebuildGameList();
         RebuildWhitelistList();
         RefreshBoostUi();
+        UpdateProfileButtons();
+    }
+
+    // ---- Profile presets ----
+
+    private void UpdateProfileButtons()
+    {
+        if (_competitiveButton == null || _chillButton == null)
+        {
+            return;
+        }
+
+        _competitiveButton.Kind = string.Equals(_settings.Profile, ProfilePresets.Competitive, StringComparison.OrdinalIgnoreCase)
+            ? ButtonKind.Primary
+            : ButtonKind.Secondary;
+        _competitiveButton.AccentBorder = _competitiveButton.Kind == ButtonKind.Primary ? Theme.AccentHover : null;
+        _chillButton.Kind = string.Equals(_settings.Profile, ProfilePresets.Chill, StringComparison.OrdinalIgnoreCase)
+            ? ButtonKind.Primary
+            : ButtonKind.Secondary;
+        _chillButton.AccentBorder = _chillButton.Kind == ButtonKind.Primary ? Theme.AccentHover : null;
+    }
+
+    private void OnCompetitiveProfileClick(object? sender, EventArgs e) => ApplyProfile(ProfilePresets.Competitive);
+
+    private void OnChillProfileClick(object? sender, EventArgs e) => ApplyProfile(ProfilePresets.Chill);
+
+    private void ApplyProfile(string profile)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var competitive = string.Equals(profile, ProfilePresets.Competitive, StringComparison.OrdinalIgnoreCase);
+        if (competitive)
+        {
+            ProfilePresets.ApplyCompetitive(_settings);
+        }
+        else
+        {
+            ProfilePresets.ApplyChill(_settings);
+        }
+
+        SaveSettings();
+        _syncingUi = true;
+        try
+        {
+            RefreshSettingsUi();
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
+
+        RebuildProcessRows();
+        SafeLog(LogLevel.Success, competitive
+            ? "Profile applied: Competitive / Max FPS. Browsers, chat, overlays, RGB apps and hidden helpers close in Game Mode. Low-priority apps stay off core 0."
+            : "Profile applied: Chill / Keep Discord and Browser. Browsers, chat, voice and overlays stay open. Discord, Steam and Epic stay protected.");
     }
 
     private BoostOptions BuildBoostOptions()
@@ -25,6 +83,9 @@ internal sealed partial class MainForm
             CloudSyncApps = CloudSyncCatalog.Apps,
             LowerPriorityApps = _settings.LowerPriorityApps.ToList(),
             BoostGameProcess = _settings.BoostGameProcess,
+            UseAboveNormalForGames = _settings.UseAboveNormalForGames,
+            GameCoreMask = _settings.GameCoreMask,
+            KeepBackgroundOffCoreZero = _settings.KeepBackgroundOffCoreZero,
             MouseTweaks = _settings.MouseTweaks,
             PauseDefenderScans = _settings.PauseDefenderScans,
             PauseTelemetryTasks = _settings.PauseTelemetryTasks,
@@ -60,21 +121,31 @@ internal sealed partial class MainForm
         if (_busy)
         {
             _bigButton.Kind = ButtonKind.Neutral;
+            _bigButton.AccentBorder = null;
+            _bigButton.Icon = GlyphKind.None;
             _bigButton.Text = _busyText.ToUpperInvariant();
         }
         else if (active)
         {
-            _bigButton.Kind = ButtonKind.Neutral;
+            // Green fill with a crisp green border so RESTORE WINDOWS is the clear main action while Game Mode is on.
+            _bigButton.Kind = ButtonKind.Success;
+            _bigButton.AccentBorder = Color.FromArgb(0x6E, 0xF2, 0xC0);
+            _bigButton.Icon = GlyphKind.Restore;
             _bigButton.Text = "RESTORE WINDOWS";
         }
         else if (_settings.DryRun)
         {
             _bigButton.Kind = ButtonKind.Primary;
+            _bigButton.AccentBorder = Theme.AccentHover;
+            _bigButton.Icon = GlyphKind.Radar;
             _bigButton.Text = "PREVIEW GAME MODE";
         }
         else
         {
+            // Indigo fill with a crisp indigo border when idle.
             _bigButton.Kind = ButtonKind.Primary;
+            _bigButton.AccentBorder = Theme.AccentHover;
+            _bigButton.Icon = GlyphKind.Play;
             _bigButton.Text = "START GAME MODE";
         }
 
@@ -144,6 +215,11 @@ internal sealed partial class MainForm
         if (state.LoweredPriorityApps.Count > 0)
         {
             bits.Add(state.LoweredPriorityApps.Count == 1 ? "1 app priority not restored" : $"{state.LoweredPriorityApps.Count} app priorities not restored");
+        }
+
+        if (state.LoweredAffinity.Count > 0)
+        {
+            bits.Add(state.LoweredAffinity.Count == 1 ? "1 app CPU affinity not restored" : $"{state.LoweredAffinity.Count} app CPU affinities not restored");
         }
 
         if (state.DefenderTasksPaused.Count > 0)
@@ -226,6 +302,7 @@ internal sealed partial class MainForm
 
         _ramResultLabel.Text = _ramResultText;
         _ramResultLabel.ForeColor = _ramResultPositive ? Theme.Success : Theme.TextSecondary;
+        _ramResultLabel.FillColor = _ramResultPositive ? Theme.SuccessSoft : Theme.SurfaceAlt;
     }
 
     private void OnDryRunChanged(object? sender, EventArgs e)

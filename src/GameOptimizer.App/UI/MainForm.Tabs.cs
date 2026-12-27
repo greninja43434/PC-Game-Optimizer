@@ -46,7 +46,8 @@ internal sealed partial class MainForm
         {
             Text = "Refresh",
             Kind = ButtonKind.Secondary,
-            Size = new Size(84, 34),
+            Icon = GlyphKind.Refresh,
+            Size = new Size(98, 34),
             Font = Theme.SemiBoldSmall,
         };
         _refreshButton.Click += async (_, _) => await RefreshLiveAsync();

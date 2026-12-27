@@ -30,6 +30,14 @@ internal static class BoostNative
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetProcessInformation(IntPtr process, int infoClass, ref PROCESS_POWER_THROTTLING_STATE info, int size);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetProcessAffinityMask(IntPtr process, out IntPtr processMask, out IntPtr systemMask);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetProcessAffinityMask(IntPtr process, IntPtr processMask);
+
     [DllImport("ntdll.dll")]
     internal static extern int NtSuspendProcess(IntPtr process);
 
@@ -185,6 +193,7 @@ public sealed class WindowsStandbyListCleaner : IStandbyListCleaner
 public sealed class WindowsProcessTweaker : IProcessTweaker
 {
     private const uint ProcessSetInformation = 0x0200;
+    private const uint ProcessQueryInformation = 0x0400;
     private const uint ProcessSuspendResume = 0x0800;
     private const int ProcessPowerThrottling = 4;
 
@@ -215,7 +224,7 @@ public sealed class WindowsProcessTweaker : IProcessTweaker
         }
     }
 
-    public bool TryBoostGame(int pid, out string? error)
+    public bool TryBoostGame(int pid, bool highPriority, long affinityMask, out string? error)
     {
         error = null;
         if (!OperatingSystem.IsWindows())
@@ -230,7 +239,8 @@ public sealed class WindowsProcessTweaker : IProcessTweaker
             using var process = Process.GetProcessById(pid);
             try
             {
-                process.PriorityClass = ProcessPriorityClass.High;
+                // Realtime is never used: it can block input and audio. High or Above Normal only.
+                process.PriorityClass = highPriority ? ProcessPriorityClass.High : ProcessPriorityClass.AboveNormal;
                 applied = true;
             }
             catch (Exception ex)
@@ -238,24 +248,27 @@ public sealed class WindowsProcessTweaker : IProcessTweaker
                 error ??= ex.Message;
             }
 
-            try
+            if (highPriority)
             {
-                foreach (ProcessThread thread in process.Threads)
+                try
                 {
-                    try
+                    foreach (ProcessThread thread in process.Threads)
                     {
-                        thread.PriorityLevel = ThreadPriorityLevel.AboveNormal;
-                        applied = true;
-                    }
-                    catch
-                    {
-                        // Some threads (for example protected ones) do not allow a change.
+                        try
+                        {
+                            thread.PriorityLevel = ThreadPriorityLevel.AboveNormal;
+                            applied = true;
+                        }
+                        catch
+                        {
+                            // Some threads (for example protected ones) do not allow a change.
+                        }
                     }
                 }
-            }
-            catch
-            {
-                // Thread access can fail on protected game processes.
+                catch
+                {
+                    // Thread access can fail on protected game processes.
+                }
             }
         }
         catch (ArgumentException)
@@ -268,6 +281,18 @@ public sealed class WindowsProcessTweaker : IProcessTweaker
             error ??= ex.Message;
         }
 
+        if (affinityMask > 0)
+        {
+            if (TrySetAffinity(pid, affinityMask, out var affinityError))
+            {
+                applied = true;
+            }
+            else
+            {
+                error ??= affinityError;
+            }
+        }
+
         if (TryDisablePowerThrottling(pid, out var throttleError))
         {
             applied = true;
@@ -278,6 +303,78 @@ public sealed class WindowsProcessTweaker : IProcessTweaker
         }
 
         return applied;
+    }
+
+    public bool TryGetAffinity(int pid, out long mask, out string? error)
+    {
+        mask = 0;
+        error = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            error = "Windows only.";
+            return false;
+        }
+
+        var handle = BoostNative.OpenProcess(ProcessQueryInformation | ProcessSetInformation, false, pid);
+        if (handle == IntPtr.Zero)
+        {
+            error = "access denied or the process has exited";
+            return false;
+        }
+
+        try
+        {
+            if (!BoostNative.GetProcessAffinityMask(handle, out var processMask, out _))
+            {
+                error = "the CPU affinity could not be read";
+                return false;
+            }
+
+            mask = processMask.ToInt64();
+            return true;
+        }
+        finally
+        {
+            BoostNative.CloseHandle(handle);
+        }
+    }
+
+    public bool TrySetAffinity(int pid, long mask, out string? error)
+    {
+        error = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            error = "Windows only.";
+            return false;
+        }
+
+        if (mask <= 0)
+        {
+            error = "invalid CPU mask";
+            return false;
+        }
+
+        var handle = BoostNative.OpenProcess(ProcessSetInformation | ProcessQueryInformation, false, pid);
+        if (handle == IntPtr.Zero)
+        {
+            error = "access denied or the process has exited";
+            return false;
+        }
+
+        try
+        {
+            if (!BoostNative.SetProcessAffinityMask(handle, new IntPtr(mask)))
+            {
+                error = "the CPU affinity could not be changed";
+                return false;
+            }
+
+            return true;
+        }
+        finally
+        {
+            BoostNative.CloseHandle(handle);
+        }
     }
 
     public bool TrySuspend(int pid, out string? error)

@@ -13,6 +13,13 @@ internal sealed partial class MainForm
     private DarkCheckBox _graphicsCheck = null!;
     private Label _graphicsTip = null!;
 
+    private Label _prioritySection = null!;
+    private ComboBox _gamePriorityCombo = null!;
+    private ComboBox _gameCoreCombo = null!;
+    private Label _priorityHint = null!;
+    private DarkCheckBox _coreZeroCheck = null!;
+    private bool _syncingCoreOptions;
+
     private Label _networkSection = null!;
     private DarkCheckBox _networkPriorityCheck = null!;
     private DarkCheckBox _cloudSyncCheck = null!;
@@ -36,6 +43,12 @@ internal sealed partial class MainForm
     private CheckedListBox _helperList = null!;
     private bool _syncingHelpers;
 
+    private Label _overlaySection = null!;
+    private Label _overlayHint = null!;
+    private RoundedPanel _overlayHost = null!;
+    private CheckedListBox _overlayPresetsList = null!;
+    private bool _syncingOverlays;
+
     private Label _gpuSection = null!;
     private Label _hagsStatus = null!;
     private AccentButton _hagsButton = null!;
@@ -58,6 +71,16 @@ internal sealed partial class MainForm
     private Label _benchHint = null!;
     private AccentButton _benchmarkButton = null!;
     private Label _benchmarkLabel = null!;
+
+    private Label _cacheSection = null!;
+    private Label _cacheHint = null!;
+    private AccentButton _cacheButton = null!;
+    private Label _cacheResultLabel = null!;
+
+    private sealed record CoreMaskOption(string Label, long Mask)
+    {
+        public override string ToString() => Label;
+    }
 
     // ---- Startup tab controls ----
     private Label _startupTitle = null!;
@@ -138,6 +161,41 @@ internal sealed partial class MainForm
 
         _graphicsTip = HintLabel("Tip: in each game's video settings, pick Fullscreen (exclusive) for the lowest input delay.");
         tab.Controls.Add(_graphicsTip);
+
+        _prioritySection = SectionCaption("GAME PRIORITY AND CPU CORES");
+        tab.Controls.Add(_prioritySection);
+
+        _gamePriorityCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Input,
+            ForeColor = Theme.Text,
+            Font = Theme.Base,
+            AccessibleName = "Game priority",
+        };
+        _gamePriorityCombo.Items.AddRange(new object[] { "High priority (recommended)", "Above Normal (safer)" });
+        _gamePriorityCombo.SelectedIndex = 0;
+        _gamePriorityCombo.SelectedIndexChanged += OnGamePriorityChanged;
+        tab.Controls.Add(_gamePriorityCombo);
+
+        _gameCoreCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Input,
+            ForeColor = Theme.Text,
+            Font = Theme.Base,
+            AccessibleName = "Game CPU cores",
+        };
+        _gameCoreCombo.SelectedIndexChanged += OnGameCoreChanged;
+        tab.Controls.Add(_gameCoreCombo);
+
+        _priorityHint = HintLabel("High gives the game CPU first. Above Normal is safer if audio or input stutters. Realtime is never used. Cores apply when Game Mode starts.");
+        tab.Controls.Add(_priorityHint);
+
+        _coreZeroCheck = new DarkCheckBox("Keep low-priority background apps off core 0 while Game Mode is active");
+        tab.Controls.Add(_coreZeroCheck);
 
         _networkSection = SectionCaption("NETWORK");
         tab.Controls.Add(_networkSection);
@@ -264,6 +322,35 @@ internal sealed partial class MainForm
         _helperList.ItemCheck += OnHelperItemCheck;
         _helperHost.Controls.Add(_helperList);
         tab.Controls.Add(_helperHost);
+
+        _overlaySection = SectionCaption("OVERLAY AND RECORDER PRESETS");
+        tab.Controls.Add(_overlaySection);
+
+        _overlayHint = HintLabel("One click adds a whole group to the apps Game Mode closes. Uncheck a group to keep it open.");
+        tab.Controls.Add(_overlayHint);
+
+        _overlayHost = new RoundedPanel
+        {
+            FillColor = Theme.Input,
+            BorderColor = Theme.Border,
+            Radius = 8,
+            Padding = new Padding(6),
+        };
+        _overlayPresetsList = new CheckedListBox
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.None,
+            BackColor = Theme.Input,
+            ForeColor = Theme.Text,
+            Font = Theme.Base,
+            CheckOnClick = true,
+            IntegralHeight = false,
+            HorizontalScrollbar = false,
+            AccessibleName = "Overlay and recorder presets",
+        };
+        _overlayPresetsList.ItemCheck += OnOverlayPresetCheck;
+        _overlayHost.Controls.Add(_overlayPresetsList);
+        tab.Controls.Add(_overlayHost);
 
         _gpuSection = SectionCaption("GPU HARDWARE SCHEDULING");
         tab.Controls.Add(_gpuSection);
@@ -399,6 +486,34 @@ internal sealed partial class MainForm
         };
         tab.Controls.Add(_benchmarkLabel);
 
+        _cacheSection = SectionCaption("SHADER AND TEMP CACHE CLEANUP (ON DEMAND)");
+        tab.Controls.Add(_cacheSection);
+
+        _cacheHint = HintLabel("Clears DirectX, Vulkan and GPU shader caches plus temporary files older than 7 days. It fixes stutter after driver or game updates. It never runs during a game or in the auto loop.");
+        tab.Controls.Add(_cacheHint);
+
+        _cacheButton = new AccentButton
+        {
+            Text = "Clear shader and temp caches",
+            Kind = ButtonKind.Secondary,
+            Icon = GlyphKind.Eraser,
+            Font = Theme.SemiBoldSmall,
+        };
+        _cacheButton.Click += OnClearCacheClick;
+        tab.Controls.Add(_cacheButton);
+
+        _cacheResultLabel = new Label
+        {
+            Text = "Not cleaned yet.",
+            Font = Theme.Small,
+            ForeColor = Theme.TextSecondary,
+            BackColor = Theme.Surface,
+            AutoSize = false,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+        };
+        tab.Controls.Add(_cacheResultLabel);
+
         tab.Resize += (_, _) => LayoutBoostTab();
         return tab;
     }
@@ -426,6 +541,17 @@ internal sealed partial class MainForm
         y += S(28);
         _graphicsTip.SetBounds(0, y, w, S(20));
         y += S(32);
+
+        _prioritySection.SetBounds(0, y, w, S(18));
+        y += S(24);
+        var comboWidth = Math.Max(S(130), (w - S(10)) / 2);
+        _gamePriorityCombo.SetBounds(0, y, comboWidth, S(28));
+        _gameCoreCombo.SetBounds(comboWidth + S(10), y, comboWidth, S(28));
+        y += S(34);
+        _priorityHint.SetBounds(0, y, w, S(32));
+        y += S(38);
+        _coreZeroCheck.SetBounds(0, y, w, S(24));
+        y += S(34);
 
         _networkSection.SetBounds(0, y, w, S(18));
         y += S(24);
@@ -463,6 +589,13 @@ internal sealed partial class MainForm
         _helperHost.SetBounds(0, y, w, S(150));
         y += S(162);
 
+        _overlaySection.SetBounds(0, y, w, S(18));
+        y += S(20);
+        _overlayHint.SetBounds(0, y, w, S(18));
+        y += S(24);
+        _overlayHost.SetBounds(0, y, w, S(112));
+        y += S(124);
+
         _gpuSection.SetBounds(0, y, w, S(18));
         y += S(24);
         _hagsStatus.SetBounds(0, y, w, S(22));
@@ -498,6 +631,14 @@ internal sealed partial class MainForm
         _benchmarkLabel.SetBounds(S(222), y - S(4), Math.Max(S(100), w - S(222)), S(64));
         y += S(70);
 
+        _cacheSection.SetBounds(0, y, w, S(18));
+        y += S(24);
+        _cacheHint.SetBounds(0, y, w, S(32));
+        y += S(40);
+        _cacheButton.SetBounds(0, y, S(230), S(34));
+        _cacheResultLabel.SetBounds(S(242), y - S(2), Math.Max(S(100), w - S(242)), S(52));
+        y += S(58);
+
         _boostTab.AutoScrollMinSize = new Size(0, y + S(12));
     }
 
@@ -530,6 +671,7 @@ internal sealed partial class MainForm
         {
             Text = "Refresh",
             Kind = ButtonKind.Secondary,
+            Icon = GlyphKind.Refresh,
             Font = Theme.SemiBoldSmall,
         };
         _startupRefreshButton.Click += (_, _) => RefreshStartup();
@@ -611,7 +753,7 @@ internal sealed partial class MainForm
         var h = Math.Max(S(200), _startupEnabledHost.Parent?.ClientSize.Height ?? S(200));
         _startupTitle.SetBounds(0, 0, Math.Max(S(100), w - S(100)), S(28));
         _startupDesc.SetBounds(0, S(30), Math.Max(S(100), w - S(100)), S(36));
-        _startupRefreshButton.SetBounds(Math.Max(0, w - S(92)), 0, S(92), S(30));
+        _startupRefreshButton.SetBounds(Math.Max(0, w - S(104)), 0, S(104), S(30));
 
         var buttonHeight = S(34);
         var disabledHeight = S(92);
@@ -731,6 +873,17 @@ internal sealed partial class MainForm
 
     // ---- Boost settings ----
 
+    private void MarkCustomProfile()
+    {
+        if (_settings.Profile == ProfilePresets.Custom)
+        {
+            return;
+        }
+
+        _settings.Profile = ProfilePresets.Custom;
+        UpdateProfileButtons();
+    }
+
     private void BindCheck(DarkCheckBox box, Action<bool> apply)
     {
         box.CheckedChanged += (_, _) =>
@@ -741,13 +894,141 @@ internal sealed partial class MainForm
             }
 
             apply(box.Checked);
+            MarkCustomProfile();
             SaveSettings();
         };
+    }
+
+    private void OnGamePriorityChanged(object? sender, EventArgs e)
+    {
+        if (_syncingUi || _syncingCoreOptions)
+        {
+            return;
+        }
+
+        _settings.UseAboveNormalForGames = _gamePriorityCombo.SelectedIndex == 1;
+        MarkCustomProfile();
+        SaveSettings();
+        SafeLog(LogLevel.Info, _settings.UseAboveNormalForGames
+            ? "Game priority set to Above Normal (high priority is not used)."
+            : "Game priority set to High (Above Normal is an option if a game stutters).");
+    }
+
+    private void OnGameCoreChanged(object? sender, EventArgs e)
+    {
+        if (_syncingUi || _syncingCoreOptions || _gameCoreCombo.SelectedItem is not CoreMaskOption option)
+        {
+            return;
+        }
+
+        _settings.GameCoreMask = option.Mask;
+        MarkCustomProfile();
+        SaveSettings();
+        SafeLog(LogLevel.Info, option.Mask == 0
+            ? "Game cores: all cores."
+            : $"Game cores: {option.Label} (CPU mask 0x{option.Mask:X}).");
+    }
+
+    private void RebuildCoreMaskOptions()
+    {
+        var cores = Environment.ProcessorCount;
+        var selectedMask = _settings.GameCoreMask;
+        var options = new List<CoreMaskOption>
+        {
+            new($"All cores ({cores})", 0),
+        };
+        if (cores > 1)
+        {
+            options.Add(new CoreMaskOption("All except core 0", CpuMasks.AllExceptCoreZero(cores)));
+        }
+
+        if (cores >= 4)
+        {
+            options.Add(new CoreMaskOption($"First half (0-{cores / 2 - 1})", CpuMasks.FirstHalf(cores)));
+            options.Add(new CoreMaskOption($"Second half ({cores / 2}-{cores - 1})", CpuMasks.LastHalf(cores)));
+        }
+
+        _gameCoreCombo.BeginUpdate();
+        _gameCoreCombo.Items.Clear();
+        foreach (var option in options)
+        {
+            _gameCoreCombo.Items.Add(option);
+        }
+
+        _gameCoreCombo.EndUpdate();
+        var match = options.FindIndex(o => o.Mask == selectedMask);
+        if (match < 0)
+        {
+            // A mask saved on another PC with a different core count is not offered here.
+            _settings.GameCoreMask = 0;
+            match = 0;
+        }
+
+        _gameCoreCombo.SelectedIndex = match;
+    }
+
+    private void OnClearCacheClick(object? sender, EventArgs e)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _ = ClearCachesAsync();
+    }
+
+    private async Task ClearCachesAsync()
+    {
+        SetBusy(true, "Clearing shader caches...");
+        _cacheResultLabel.Text = "Clearing shader and temp caches...";
+        _cacheResultLabel.ForeColor = Theme.TextSecondary;
+        CacheCleanResult result;
+        try
+        {
+            result = await Task.Run(() => _cacheCleaner.Clean(includeTemp: true));
+        }
+        catch (Exception ex)
+        {
+            result = new CacheCleanResult(0, 0, 0, Array.Empty<string>(), ex.Message);
+        }
+
+        string text;
+        LogLevel level;
+        if (result.Error != null && result.FilesDeleted == 0)
+        {
+            text = "Cache clean failed: " + result.Error;
+            level = LogLevel.Warning;
+            _cacheResultLabel.ForeColor = Theme.Warning;
+        }
+        else if (result.FilesDeleted == 0)
+        {
+            text = result.FilesSkipped > 0
+                ? $"No cache files could be removed. {result.FilesSkipped} file(s) were in use."
+                : "No stale cache files were found.";
+            level = LogLevel.Info;
+            _cacheResultLabel.ForeColor = Theme.TextSecondary;
+        }
+        else
+        {
+            text = $"Cleared {result.FilesDeleted:N0} cache file(s). {result.MegabytesFreed:0.0} MB freed.";
+            if (result.FilesSkipped > 0)
+            {
+                text += $" {result.FilesSkipped} file(s) were in use and were skipped.";
+            }
+
+            level = LogLevel.Success;
+            _cacheResultLabel.ForeColor = Theme.Success;
+        }
+
+        _cacheResultLabel.Text = text;
+        SafeLog(level, "Shader cache clean: " + text);
+        SetBusy(false);
     }
 
     private void BindBoostChecks()
     {
         BindCheck(_boostGameCheck, v => _settings.BoostGameProcess = v);
+        BindCheck(_coreZeroCheck, v => _settings.KeepBackgroundOffCoreZero = v);
         BindCheck(_mouseCheck, v => _settings.MouseTweaks = v);
         BindCheck(_graphicsCheck, v => _settings.ApplyGameGraphics = v);
         BindCheck(_networkPriorityCheck, v => _settings.NetworkPriority = v);
@@ -782,6 +1063,17 @@ internal sealed partial class MainForm
             _defenderCheck.Checked = _settings.PauseDefenderScans;
             _telemetryCheck.Checked = _settings.PauseTelemetryTasks;
             _autoCleanCheck.Checked = _settings.AutoCleanEnabled;
+            _syncingCoreOptions = true;
+            try
+            {
+                _gamePriorityCombo.SelectedIndex = _settings.UseAboveNormalForGames ? 1 : 0;
+                RebuildCoreMaskOptions();
+                _coreZeroCheck.Checked = _settings.KeepBackgroundOffCoreZero;
+            }
+            finally
+            {
+                _syncingCoreOptions = false;
+            }
         }
         finally
         {
@@ -790,8 +1082,71 @@ internal sealed partial class MainForm
 
         RebuildLowPriorityList();
         RebuildHelperList();
+        RebuildOverlayPresets();
         RefreshHagsUi();
         RefreshPageFileUi();
+    }
+
+    private void RebuildOverlayPresets()
+    {
+        _syncingOverlays = true;
+        try
+        {
+            _overlayPresetsList.BeginUpdate();
+            _overlayPresetsList.Items.Clear();
+            foreach (var group in OverlayCatalog.Groups)
+            {
+                var allOn = group.Apps.All(a => _settings.CloseApps.Contains(a, StringComparer.OrdinalIgnoreCase));
+                _overlayPresetsList.Items.Add($"{group.Title}  ({group.Apps.Count})", allOn);
+            }
+
+            _overlayPresetsList.EndUpdate();
+        }
+        finally
+        {
+            _syncingOverlays = false;
+        }
+    }
+
+    private void OnOverlayPresetCheck(object? sender, ItemCheckEventArgs e)
+    {
+        if (_syncingOverlays || e.Index < 0 || e.Index >= OverlayCatalog.Groups.Count)
+        {
+            return;
+        }
+
+        var group = OverlayCatalog.Groups[e.Index];
+        var on = e.NewValue == CheckState.Checked;
+        if (on)
+        {
+            foreach (var app in group.Apps)
+            {
+                if (WhitelistPolicy.IsHardcodedProtected(app) ||
+                    _settings.MonitoredGames.Contains(app, StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!_settings.CloseApps.Contains(app, StringComparer.OrdinalIgnoreCase))
+                {
+                    _settings.CloseApps.Add(app);
+                }
+            }
+        }
+        else
+        {
+            var keep = new HashSet<string>(
+                OverlayCatalog.Groups.Where(g => !ReferenceEquals(g, group)).SelectMany(g => g.Apps),
+                StringComparer.OrdinalIgnoreCase);
+            _settings.CloseApps.RemoveAll(app => group.Apps.Contains(app, StringComparer.OrdinalIgnoreCase) && !keep.Contains(app));
+        }
+
+        MarkCustomProfile();
+        SaveSettings();
+        RebuildProcessRows();
+        SafeLog(LogLevel.Info, on
+            ? $"{group.Title} will close in Game Mode ({group.Description})."
+            : $"{group.Title} will stay open in Game Mode.");
     }
 
     private void RebuildHelperList()
@@ -836,6 +1191,7 @@ internal sealed partial class MainForm
             _settings.CloseHelpers.RemoveAll(x => string.Equals(x, exe, StringComparison.OrdinalIgnoreCase));
         }
 
+        MarkCustomProfile();
         SaveSettings();
         RebuildProcessRows();
         SafeLog(LogLevel.Info, on ? $"{exe} will be closed in Game Mode." : $"{exe} will not be closed in Game Mode.");
@@ -883,6 +1239,7 @@ internal sealed partial class MainForm
 
         _settings.LowerPriorityApps.Add(name);
         _lowPrioInput.Box.Clear();
+        MarkCustomProfile();
         SaveSettings();
         RebuildLowPriorityList();
         SafeLog(LogLevel.Success, $"{name} will get Below Normal priority while Game Mode is active.");
@@ -898,6 +1255,7 @@ internal sealed partial class MainForm
 
         var name = _settings.LowerPriorityApps[index];
         _settings.LowerPriorityApps.RemoveAt(index);
+        MarkCustomProfile();
         SaveSettings();
         RebuildLowPriorityList();
         SafeLog(LogLevel.Info, $"Removed {name} from the low priority list.");

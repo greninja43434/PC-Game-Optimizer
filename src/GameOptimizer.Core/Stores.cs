@@ -112,6 +112,10 @@ public sealed class SettingsStore
         clean.AutoCleanMinutes = Math.Clamp(settings.AutoCleanMinutes, 1, 60);
         clean.PauseCloudSync = settings.PauseCloudSync;
         clean.BoostGameProcess = settings.BoostGameProcess;
+        clean.UseAboveNormalForGames = settings.UseAboveNormalForGames;
+        clean.KeepBackgroundOffCoreZero = settings.KeepBackgroundOffCoreZero;
+        clean.GameCoreMask = CleanCoreMask(settings.GameCoreMask);
+        clean.Profile = CleanProfile(settings.Profile);
         clean.MouseTweaks = settings.MouseTweaks;
         clean.PauseDefenderScans = settings.PauseDefenderScans;
         clean.PauseTelemetryTasks = settings.PauseTelemetryTasks;
@@ -125,6 +129,26 @@ public sealed class SettingsStore
         var games = new HashSet<string>(clean.MonitoredGames, StringComparer.Ordinal);
         clean.LowerPriorityApps.AddRange(NormalizeList(settings.LowerPriorityApps).Where(n => !games.Contains(n)).Take(100));
         return clean;
+    }
+
+    private static long CleanCoreMask(long mask)
+    {
+        return mask < 0 ? 0 : mask;
+    }
+
+    private static string CleanProfile(string? profile)
+    {
+        if (string.Equals(profile, ProfilePresets.Competitive, StringComparison.OrdinalIgnoreCase))
+        {
+            return ProfilePresets.Competitive;
+        }
+
+        if (string.Equals(profile, ProfilePresets.Chill, StringComparison.OrdinalIgnoreCase))
+        {
+            return ProfilePresets.Chill;
+        }
+
+        return ProfilePresets.Custom;
     }
 
     public static List<string> NormalizeList(IEnumerable<string>? values)

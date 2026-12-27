@@ -27,11 +27,13 @@ internal sealed partial class MainForm
     private Label _modeTitle = null!;
     private Label _modeSummary = null!;
     private AccentButton _bigButton = null!;
+    private AccentButton _competitiveButton = null!;
+    private AccentButton _chillButton = null!;
     private DarkCheckBox _dryRunCheck = null!;
     private DarkCheckBox _autoCleanCheck = null!;
     private RoundedPanel _ramCard = null!;
     private AccentButton _clearRamButton = null!;
-    private Label _ramResultLabel = null!;
+    private InfoPill _ramResultLabel = null!;
 
     private RoundedPanel _tabCard = null!;
     private NavTabButton[] _tabButtons = null!;
@@ -142,7 +144,7 @@ internal sealed partial class MainForm
 
         _appSubtitle = new Label
         {
-            Text = "Lightweight game booster  \u00b7  Open source  \u00b7  v1.1.0",
+            Text = "Lightweight game booster  \u00b7  Open source  \u00b7  v1.2.0",
             Font = Theme.Small,
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Bg,
@@ -267,11 +269,11 @@ internal sealed partial class MainForm
             Margin = new Padding(0),
             Padding = new Padding(0),
         };
-        var processesTab = new NavTabButton("Processes");
-        var autoTab = new NavTabButton("Auto-Detect");
-        var boostTab = new NavTabButton("Boost");
-        var startupTab = new NavTabButton("Startup");
-        var whitelistTab = new NavTabButton("Whitelist");
+        var processesTab = new NavTabButton("Processes", GlyphKind.List);
+        var autoTab = new NavTabButton("Auto-Detect", GlyphKind.Radar);
+        var boostTab = new NavTabButton("Boost", GlyphKind.Bolt);
+        var startupTab = new NavTabButton("Startup", GlyphKind.Power);
+        var whitelistTab = new NavTabButton("Whitelist", GlyphKind.Shield);
         _tabButtons = new[] { processesTab, autoTab, boostTab, startupTab, whitelistTab };
         processesTab.Click += (_, _) => SelectTab(0);
         autoTab.Click += (_, _) => SelectTab(1);
@@ -322,12 +324,12 @@ internal sealed partial class MainForm
         _sidebar.SetBounds(padX, padTop, sidebarWidth, innerHeight);
         _tabArea.SetBounds(tabX, padTop, Math.Max(S(200), width - tabX - padX), innerHeight);
 
-        // Game Mode card (306) + gap (14) + RAM card (166). When the window is short, the sidebar scrolls.
-        var cardsHeight = S(486);
+        // Game Mode card (320) + gap (14) + RAM card (178). When the window is short, the sidebar scrolls.
+        var cardsHeight = S(512);
         var reserveForScrollbar = innerHeight < cardsHeight ? SystemInformation.VerticalScrollBarWidth + S(2) : 0;
         var cardWidth = Math.Max(S(200), sidebarWidth - reserveForScrollbar);
-        _gameModeCard.SetBounds(0, 0, cardWidth, S(306));
-        _ramCard.SetBounds(0, S(320), cardWidth, S(166));
+        _gameModeCard.SetBounds(0, 0, cardWidth, S(320));
+        _ramCard.SetBounds(0, S(334), cardWidth, S(178));
         _sidebar.AutoScrollMinSize = new Size(0, cardsHeight + S(2));
 
         var stripHeight = S(42);
@@ -348,8 +350,8 @@ internal sealed partial class MainForm
             ForeColor = Theme.Text,
             BackColor = Theme.Surface,
             AutoSize = false,
-            Location = new Point(18, 36),
-            Size = new Size(282, 28),
+            Location = new Point(18, 34),
+            Size = new Size(282, 26),
             TextAlign = ContentAlignment.MiddleLeft,
         };
         card.Controls.Add(_modeTitle);
@@ -361,18 +363,46 @@ internal sealed partial class MainForm
             ForeColor = Theme.TextSecondary,
             BackColor = Theme.Surface,
             AutoSize = false,
-            Location = new Point(18, 68),
-            Size = new Size(282, 56),
+            Location = new Point(18, 62),
+            Size = new Size(282, 42),
         };
         card.Controls.Add(description);
+
+        card.Controls.Add(MakeSectionLabel("PROFILE PRESET", 18, 110));
+
+        _competitiveButton = new AccentButton
+        {
+            Text = "Competitive",
+            Kind = ButtonKind.Secondary,
+            Font = Theme.SemiBoldSmall,
+            Location = new Point(18, 128),
+            Size = new Size(135, 28),
+            CornerRadius = 8,
+            AccessibleName = "Competitive profile: max FPS, close everything extra",
+        };
+        _competitiveButton.Click += OnCompetitiveProfileClick;
+        card.Controls.Add(_competitiveButton);
+
+        _chillButton = new AccentButton
+        {
+            Text = "Chill",
+            Kind = ButtonKind.Secondary,
+            Font = Theme.SemiBoldSmall,
+            Location = new Point(161, 128),
+            Size = new Size(135, 28),
+            CornerRadius = 8,
+            AccessibleName = "Chill profile: keep Discord and the browser open",
+        };
+        _chillButton.Click += OnChillProfileClick;
+        card.Controls.Add(_chillButton);
 
         _bigButton = new AccentButton
         {
             Text = "START GAME MODE",
             Font = Theme.ButtonBig,
             Kind = ButtonKind.Primary,
-            Location = new Point(18, 130),
-            Size = new Size(282, 48),
+            Location = new Point(18, 166),
+            Size = new Size(282, 46),
             CornerRadius = 11,
         };
         _bigButton.Click += OnBigButtonClick;
@@ -380,7 +410,7 @@ internal sealed partial class MainForm
 
         _dryRunCheck = new DarkCheckBox("Dry run \u2014 preview changes first")
         {
-            Location = new Point(18, 190),
+            Location = new Point(18, 220),
             Size = new Size(282, 24),
         };
         _dryRunCheck.CheckedChanged += OnDryRunChanged;
@@ -388,7 +418,7 @@ internal sealed partial class MainForm
 
         _autoCleanCheck = new DarkCheckBox("Auto RAM clean every 5 min in game")
         {
-            Location = new Point(18, 218),
+            Location = new Point(18, 246),
             Size = new Size(282, 24),
         };
         card.Controls.Add(_autoCleanCheck);
@@ -400,8 +430,8 @@ internal sealed partial class MainForm
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Surface,
             AutoSize = false,
-            Location = new Point(18, 250),
-            Size = new Size(282, 46),
+            Location = new Point(18, 274),
+            Size = new Size(282, 36),
         };
         card.Controls.Add(_modeSummary);
         return card;
@@ -429,23 +459,21 @@ internal sealed partial class MainForm
         {
             Text = "CLEAR RAM",
             Kind = ButtonKind.Secondary,
+            Icon = GlyphKind.Eraser,
             Location = new Point(18, 84),
-            Size = new Size(136, 38),
+            Size = new Size(148, 40),
         };
         _clearRamButton.Click += OnClearRamClick;
         card.Controls.Add(_clearRamButton);
 
-        _ramResultLabel = new Label
+        _ramResultLabel = new InfoPill
         {
             Text = "Free RAM right now: \u2014 MB",
-            Font = Theme.Small,
             ForeColor = Theme.TextMuted,
-            BackColor = Theme.Surface,
-            AutoSize = false,
-            Location = new Point(18, 130),
-            Size = new Size(282, 24),
-            TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true,
+            FillColor = Theme.SurfaceAlt,
+            Location = new Point(18, 134),
+            Size = new Size(282, 28),
+            AccessibleName = "RAM clean result",
         };
         card.Controls.Add(_ramResultLabel);
         return card;

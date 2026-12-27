@@ -12,6 +12,9 @@ internal sealed class ProcessRow
     public bool IsProtected { get; init; }
     public string Status { get; init; } = string.Empty;
     public string ProtectedReason { get; init; } = string.Empty;
+
+    /// <summary>Small 16 x 16 icon of the executable, or null when it cannot be read.</summary>
+    public Bitmap? Icon { get; init; }
 }
 
 internal enum ProcessSortColumn
@@ -114,12 +117,13 @@ internal sealed class ProcessGrid : Control
 
     private Columns GetColumns(int available)
     {
-        int checkW = Px(46);
-        int ramW = Px(102);
-        int cpuW = Px(84);
+        // Fixed-width number columns and a compact STATUS column keep the gap between CPU (%) and STATUS small.
+        int checkW = Px(44);
+        int ramW = Px(94);
+        int cpuW = Px(74);
         int remaining = Math.Max(0, available - checkW - ramW - cpuW);
-        int nameW = Math.Min(remaining, Math.Max(Px(110), (int)(remaining * 0.46f)));
-        int statusW = Math.Max(0, remaining - nameW);
+        int statusW = Math.Min(Px(186), Math.Max(0, remaining - Px(120)));
+        int nameW = Math.Max(0, remaining - statusW);
         return new Columns
         {
             CheckW = checkW,
@@ -302,13 +306,39 @@ internal sealed class ProcessGrid : Control
         int pad = Px(10);
         var secondary = hover ? Theme.Text : Theme.TextSecondary;
 
-        TextRenderer.DrawText(g, row.Name, Theme.Base, new Rectangle(cols.NameX + pad, y, Math.Max(0, cols.NameW - pad * 2), rowHeight), Theme.Text,
+        // Subtle separator line so wide rows are easy to follow from left to right.
+        using (var separator = new Pen(Theme.BorderSoft, 1f))
+        {
+            g.DrawLine(separator, 0, y + rowHeight - 1, Width, y + rowHeight - 1);
+        }
+
+        var textX = cols.NameX + pad;
+        if (row.Icon != null)
+        {
+            var iconSize = Px(16);
+            var iconRect = new Rectangle(textX, y + (rowHeight - iconSize) / 2, iconSize, iconSize);
+            var previousMode = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            try
+            {
+                g.DrawImage(row.Icon, iconRect);
+            }
+            catch
+            {
+                // A broken icon never blocks the row.
+            }
+
+            g.InterpolationMode = previousMode;
+            textX += iconSize + Px(7);
+        }
+
+        TextRenderer.DrawText(g, row.Name, Theme.Base, new Rectangle(textX, y, Math.Max(0, cols.NameX + cols.NameW - pad - textX), rowHeight), Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        TextRenderer.DrawText(g, row.RamMb.ToString("N0"), Theme.Base, new Rectangle(cols.RamX, y, Math.Max(0, cols.RamW - pad), rowHeight), secondary,
+        TextRenderer.DrawText(g, row.RamMb.ToString("N0"), Theme.Number, new Rectangle(cols.RamX, y, Math.Max(0, cols.RamW - pad), rowHeight), secondary,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
-        TextRenderer.DrawText(g, row.CpuPercent.ToString("0.0"), Theme.Base, new Rectangle(cols.CpuX, y, Math.Max(0, cols.CpuW - pad), rowHeight), secondary,
+        TextRenderer.DrawText(g, row.CpuPercent.ToString("0.0"), Theme.Number, new Rectangle(cols.CpuX, y, Math.Max(0, cols.CpuW - pad), rowHeight), secondary,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         var statusColor = row.IsProtected ? Theme.TextMuted : row.Checked ? Theme.AccentHover : Theme.TextMuted;

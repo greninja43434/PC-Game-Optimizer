@@ -104,6 +104,156 @@ internal enum ButtonKind
     Success,
 }
 
+internal enum GlyphKind
+{
+    None,
+    Play,
+    Restore,
+    List,
+    Radar,
+    Bolt,
+    Power,
+    Shield,
+    Refresh,
+    Eraser,
+}
+
+/// <summary>Small vector icons drawn with GDI+ lines. No image files, no extra controls.</summary>
+internal static class Glyphs
+{
+    public static void Draw(Graphics g, GlyphKind kind, RectangleF bounds, Color color, float stroke)
+    {
+        if (kind == GlyphKind.None || bounds.Width <= 1 || bounds.Height <= 1)
+        {
+            return;
+        }
+
+        var previousMode = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var x = bounds.X;
+        var y = bounds.Y;
+        var w = bounds.Width;
+        var h = bounds.Height;
+        using var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var brush = new SolidBrush(color);
+        switch (kind)
+        {
+            case GlyphKind.Play:
+                g.FillPolygon(brush, new[]
+                {
+                    new PointF(x + w * 0.30f, y + h * 0.16f),
+                    new PointF(x + w * 0.84f, y + h * 0.50f),
+                    new PointF(x + w * 0.30f, y + h * 0.84f),
+                });
+                break;
+            case GlyphKind.Restore:
+            {
+                float r = w * 0.35f;
+                float cx = x + w * 0.5f;
+                float cy = y + h * 0.5f;
+                g.DrawArc(pen, cx - r, cy - r, r * 2f, r * 2f, 35f, 285f);
+                float ax = cx + (float)Math.Cos(35 * Math.PI / 180) * r;
+                float ay = cy + (float)Math.Sin(35 * Math.PI / 180) * r;
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(ax - w * 0.26f, ay + h * 0.02f),
+                    new PointF(ax, ay),
+                    new PointF(ax - w * 0.02f, ay - h * 0.26f),
+                });
+                break;
+            }
+            case GlyphKind.Refresh:
+            {
+                float r = w * 0.34f;
+                float cx = x + w * 0.5f;
+                float cy = y + h * 0.5f;
+                g.DrawArc(pen, cx - r, cy - r, r * 2f, r * 2f, -150f, 285f);
+                float ax = cx + (float)Math.Cos(-150 * Math.PI / 180) * r;
+                float ay = cy + (float)Math.Sin(-150 * Math.PI / 180) * r;
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(ax - w * 0.02f, ay - h * 0.24f),
+                    new PointF(ax, ay),
+                    new PointF(ax + w * 0.24f, ay + h * 0.02f),
+                });
+                break;
+            }
+            case GlyphKind.List:
+                for (var i = 0; i < 3; i++)
+                {
+                    float ly = y + h * (0.24f + i * 0.26f);
+                    float dot = Math.Max(1.4f, stroke * 1.1f);
+                    g.FillEllipse(brush, x + w * 0.08f, ly - dot / 2f, dot, dot);
+                    g.DrawLine(pen, x + w * 0.32f, ly, x + w * 0.92f, ly);
+                }
+
+                break;
+            case GlyphKind.Radar:
+                g.DrawEllipse(pen, x + w * 0.08f, y + h * 0.08f, w * 0.84f, h * 0.84f);
+                g.DrawEllipse(pen, x + w * 0.32f, y + h * 0.32f, w * 0.36f, h * 0.36f);
+                g.FillEllipse(brush, x + w * 0.46f, y + h * 0.46f, w * 0.09f, h * 0.09f);
+                g.DrawLine(pen, x + w * 0.5f, y + h * 0.5f, x + w * 0.84f, y + h * 0.22f);
+                break;
+            case GlyphKind.Bolt:
+                g.FillPolygon(brush, new[]
+                {
+                    new PointF(x + w * 0.58f, y + h * 0.04f),
+                    new PointF(x + w * 0.20f, y + h * 0.56f),
+                    new PointF(x + w * 0.46f, y + h * 0.56f),
+                    new PointF(x + w * 0.38f, y + h * 0.96f),
+                    new PointF(x + w * 0.82f, y + h * 0.42f),
+                    new PointF(x + w * 0.54f, y + h * 0.42f),
+                });
+                break;
+            case GlyphKind.Power:
+            {
+                float r = w * 0.34f;
+                float cx = x + w * 0.5f;
+                float cy = y + h * 0.56f;
+                g.DrawArc(pen, cx - r, cy - r, r * 2f, r * 2f, -55f, 290f);
+                g.DrawLine(pen, cx, y + h * 0.08f, cx, cy - r * 0.1f);
+                break;
+            }
+            case GlyphKind.Shield:
+            {
+                g.DrawPolygon(pen, new[]
+                {
+                    new PointF(x + w * 0.50f, y + h * 0.08f),
+                    new PointF(x + w * 0.86f, y + h * 0.20f),
+                    new PointF(x + w * 0.86f, y + h * 0.52f),
+                    new PointF(x + w * 0.50f, y + h * 0.92f),
+                    new PointF(x + w * 0.14f, y + h * 0.52f),
+                    new PointF(x + w * 0.14f, y + h * 0.20f),
+                });
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(x + w * 0.34f, y + h * 0.50f),
+                    new PointF(x + w * 0.46f, y + h * 0.62f),
+                    new PointF(x + w * 0.68f, y + h * 0.36f),
+                });
+                break;
+            }
+            case GlyphKind.Eraser:
+            {
+                g.DrawLine(pen, x + w * 0.14f, y + h * 0.26f, x + w * 0.86f, y + h * 0.26f);
+                g.DrawLine(pen, x + w * 0.38f, y + h * 0.12f, x + w * 0.62f, y + h * 0.12f);
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(x + w * 0.24f, y + h * 0.30f),
+                    new PointF(x + w * 0.30f, y + h * 0.90f),
+                    new PointF(x + w * 0.70f, y + h * 0.90f),
+                    new PointF(x + w * 0.76f, y + h * 0.30f),
+                });
+                g.DrawLine(pen, x + w * 0.43f, y + h * 0.44f, x + w * 0.43f, y + h * 0.76f);
+                g.DrawLine(pen, x + w * 0.57f, y + h * 0.44f, x + w * 0.57f, y + h * 0.76f);
+                break;
+            }
+        }
+
+        g.SmoothingMode = previousMode;
+    }
+}
+
 /// <summary>Owner-drawn rounded button with hover and pressed states.</summary>
 internal sealed class AccentButton : Button
 {
@@ -127,6 +277,42 @@ internal sealed class AccentButton : Button
     }
 
     public int CornerRadius { get; set; } = 9;
+
+    private GlyphKind _icon = GlyphKind.None;
+
+    /// <summary>Optional small vector icon drawn before the text.</summary>
+    public GlyphKind Icon
+    {
+        get => _icon;
+        set
+        {
+            if (_icon == value)
+            {
+                return;
+            }
+
+            _icon = value;
+            Invalidate();
+        }
+    }
+
+    private Color? _accentBorder;
+
+    /// <summary>Optional crisp accent border, for example indigo when idle and green while Game Mode is active.</summary>
+    public Color? AccentBorder
+    {
+        get => _accentBorder;
+        set
+        {
+            if (Nullable.Equals(_accentBorder, value))
+            {
+                return;
+            }
+
+            _accentBorder = value;
+            Invalidate();
+        }
+    }
 
     public AccentButton()
     {
@@ -166,9 +352,16 @@ internal sealed class AccentButton : Button
         }
 
         var borderColor = Enabled ? border : (normal == Color.Empty ? Color.Empty : Theme.Border);
+        var borderWidth = 1f;
+        if (Enabled && AccentBorder.HasValue && Kind != ButtonKind.Ghost)
+        {
+            borderColor = AccentBorder.Value;
+            borderWidth = 1.6f;
+        }
+
         if (borderColor != Color.Empty)
         {
-            using var pen = new Pen(borderColor, 1f);
+            using var pen = new Pen(borderColor, borderWidth);
             g.DrawPath(pen, path);
         }
 
@@ -180,10 +373,30 @@ internal sealed class AccentButton : Button
             g.DrawPath(focusPen, focusPath);
         }
 
-        var textRect = new Rectangle((int)(4 * scale), 0, Math.Max(0, Width - (int)(8 * scale)), Height);
-        TextRenderer.DrawText(g, Text, Font, textRect, foreground,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        var iconSize = (int)Math.Round(14 * scale);
+        var gap = (int)Math.Round(7 * scale);
+        var textWidth = string.IsNullOrEmpty(Text)
+            ? 0
+            : TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width;
+        if (_icon != GlyphKind.None && iconSize + (textWidth > 0 ? gap + textWidth : 0) <= Width - (int)(10 * scale))
+        {
+            var total = iconSize + (textWidth > 0 ? gap + textWidth : 0);
+            var startX = (Width - total) / 2;
+            Glyphs.Draw(g, _icon, new RectangleF(startX, (Height - iconSize) / 2f, iconSize, iconSize), foreground, 1.7f * scale);
+            if (textWidth > 0)
+            {
+                var iconTextRect = new Rectangle(startX + iconSize + gap, 0, Math.Max(0, Width - (startX + iconSize + gap) - (int)(4 * scale)), Height);
+                TextRenderer.DrawText(g, Text, Font, iconTextRect, foreground,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+        else
+        {
+            var textRect = new Rectangle((int)(4 * scale), 0, Math.Max(0, Width - (int)(8 * scale)), Height);
+            TextRenderer.DrawText(g, Text, Font, textRect, foreground,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
     }
 
     private (Color Normal, Color Hover, Color Pressed, Color Text, Color Border) ResolveColors()
@@ -464,6 +677,10 @@ internal sealed class ToggleSwitch : Control
 /// <summary>Small header card that shows a live value such as CPU percentage or the power plan.</summary>
 internal sealed class StatCard : Control
 {
+    private double? _progress;
+    private Color? _accentOverride;
+    private Color? _valueColor;
+
     public string Title { get; }
     public string Value { get; private set; } = "\u2014";
     public Color AccentColor { get; }
@@ -482,12 +699,26 @@ internal sealed class StatCard : Control
 
     public void SetValue(string value)
     {
-        if (Value == value)
+        SetState(value, null, null, null);
+    }
+
+    /// <summary>
+    /// Sets the value and optional thin progress bar. accentOverride shifts the dot, bar and value color
+    /// (for example amber or red when memory is nearly full). Null keeps the card's own accent.
+    /// </summary>
+    public void SetState(string value, double? progress, Color? accentOverride, Color? valueColor)
+    {
+        progress = progress.HasValue ? Math.Clamp(progress.Value, 0, 1) : null;
+        if (Value == value && Nullable.Equals(_progress, progress) &&
+            Nullable.Equals(_accentOverride, accentOverride) && Nullable.Equals(_valueColor, valueColor))
         {
             return;
         }
 
         Value = value;
+        _progress = progress;
+        _accentOverride = accentOverride;
+        _valueColor = valueColor;
         Invalidate();
     }
 
@@ -502,6 +733,7 @@ internal sealed class StatCard : Control
         }
 
         var scale = DeviceDpi / 96f;
+        var accent = _accentOverride ?? AccentColor;
         var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         using var path = Theme.RoundedRect(rect, 10f * scale);
         using (var fill = new SolidBrush(Theme.Surface))
@@ -514,7 +746,7 @@ internal sealed class StatCard : Control
             g.DrawPath(pen, path);
         }
 
-        using (var dot = new SolidBrush(AccentColor))
+        using (var dot = new SolidBrush(accent))
         {
             g.FillEllipse(dot, 12f * scale, 14f * scale, 6f * scale, 6f * scale);
         }
@@ -523,9 +755,35 @@ internal sealed class StatCard : Control
         TextRenderer.DrawText(g, Title.ToUpperInvariant(), Theme.StatLabel, titleRect, Theme.TextMuted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        var valueRect = new Rectangle((int)(12f * scale), (int)(28f * scale), Math.Max(0, Width - (int)(24f * scale)), Math.Max(0, Height - (int)(34f * scale)));
-        TextRenderer.DrawText(g, Value, Theme.StatValue, valueRect, Theme.Text,
+        var valueRect = new Rectangle((int)(12f * scale), (int)(27f * scale), Math.Max(0, Width - (int)(24f * scale)), Math.Max(0, Height - (int)(37f * scale)));
+        TextRenderer.DrawText(g, Value, Theme.StatValue, valueRect, _valueColor ?? Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        if (_progress.HasValue)
+        {
+            var barX = 12f * scale;
+            var barY = Height - 9f * scale;
+            var barW = Math.Max(0f, Width - 24f * scale);
+            var barH = 3f * scale;
+            if (barW > 4f)
+            {
+                var trackRect = new RectangleF(barX, barY, barW, barH);
+                using (var trackPath = Theme.RoundedRect(trackRect, barH / 2f))
+                using (var trackBrush = new SolidBrush(Color.FromArgb(0x24, 0x2C, 0x3B)))
+                {
+                    g.FillPath(trackBrush, trackPath);
+                }
+
+                var fillW = barW * (float)_progress.Value;
+                if (fillW >= 1f)
+                {
+                    var fillRect = new RectangleF(barX, barY, Math.Max(barH, fillW), barH);
+                    using var fillPath = Theme.RoundedRect(fillRect, barH / 2f);
+                    using var fillBrush = new SolidBrush(accent);
+                    g.FillPath(fillBrush, fillPath);
+                }
+            }
+        }
     }
 }
 
@@ -616,12 +874,16 @@ internal sealed class NavTabButton : Control
         }
     }
 
-    public NavTabButton(string text)
+    private readonly GlyphKind _icon;
+
+    public NavTabButton(string text, GlyphKind icon = GlyphKind.None)
     {
         Text = text;
+        _icon = icon;
         Font = Theme.SemiBold;
         Height = 38;
-        Width = TextRenderer.MeasureText(text, Font).Width + 34;
+        var textWidth = TextRenderer.MeasureText(text, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width;
+        Width = textWidth + (icon != GlyphKind.None ? 22 : 0) + 34;
         Margin = new Padding(0, 0, 4, 0);
         Cursor = Cursors.Hand;
         TabStop = true;
@@ -640,8 +902,23 @@ internal sealed class NavTabButton : Control
         g.Clear(Parent?.BackColor ?? Theme.Bg);
         var scale = DeviceDpi / 96f;
         var textColor = _selected || _hover ? Theme.Text : Theme.TextSecondary;
-        TextRenderer.DrawText(g, Text, Font, ClientRectangle, textColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        if (_icon != GlyphKind.None)
+        {
+            var iconSize = (int)Math.Round(14 * scale);
+            var gap = (int)Math.Round(7 * scale);
+            var textWidth = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width;
+            var total = iconSize + gap + textWidth;
+            var startX = (Width - total) / 2;
+            Glyphs.Draw(g, _icon, new RectangleF(startX, (Height - iconSize) / 2f, iconSize, iconSize), textColor, 1.6f * scale);
+            var textRect = new Rectangle(startX + iconSize + gap, 0, Math.Max(0, Width - (startX + iconSize + gap)), Height);
+            TextRenderer.DrawText(g, Text, Font, textRect, textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+        else
+        {
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, textColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
 
         if (_selected)
         {
@@ -702,6 +979,66 @@ internal sealed class NavTabButton : Control
     protected override bool IsInputKey(Keys keyData)
     {
         return (keyData & Keys.KeyCode) is Keys.Space or Keys.Enter || base.IsInputKey(keyData);
+    }
+}
+
+/// <summary>Rounded pill that shows short feedback text, for example the CLEAR RAM result.</summary>
+internal sealed class InfoPill : Control
+{
+    private Color _fillColor = Theme.SurfaceAlt;
+
+    public Color FillColor
+    {
+        get => _fillColor;
+        set
+        {
+            if (_fillColor == value)
+            {
+                return;
+            }
+
+            _fillColor = value;
+            Invalidate();
+        }
+    }
+
+    public InfoPill()
+    {
+        SetStyle(
+            ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
+            true);
+        Font = Theme.Small;
+        ForeColor = Theme.TextMuted;
+        TabStop = false;
+        AccessibleRole = AccessibleRole.StaticText;
+    }
+
+    protected override void OnForeColorChanged(EventArgs e)
+    {
+        base.OnForeColorChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? Theme.Surface);
+        if (Width <= 1 || Height <= 1)
+        {
+            return;
+        }
+
+        var scale = DeviceDpi / 96f;
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        using var path = Theme.RoundedRect(rect, Height / 2f);
+        using var brush = new SolidBrush(FillColor);
+        g.FillPath(brush, path);
+
+        var textRect = new Rectangle((int)(12 * scale), 0, Math.Max(0, Width - (int)(24 * scale)), Height);
+        TextRenderer.DrawText(g, Text, Font, textRect, Enabled ? ForeColor : Theme.TextMuted,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }
 

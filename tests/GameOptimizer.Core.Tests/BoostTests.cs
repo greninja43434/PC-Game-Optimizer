@@ -31,6 +31,10 @@ internal sealed class FakeProcessTweaker : IProcessTweaker
     public Dictionary<int, string> Paths { get; } = new();
     public List<(int Pid, string Priority)> PriorityChanges { get; } = new();
     public List<int> BoostedPids { get; } = new();
+    public List<(int Pid, bool HighPriority, long AffinityMask)> BoostCalls { get; } = new();
+    public Dictionary<int, long> Affinity { get; } = new();
+    public List<(int Pid, long Mask)> AffinityChanges { get; } = new();
+    public bool FailAffinity { get; set; }
     public List<int> SuspendedPids { get; } = new();
     public List<int> ResumedPids { get; } = new();
     public HashSet<int> FailSuspendPids { get; } = new();
@@ -50,10 +54,38 @@ internal sealed class FakeProcessTweaker : IProcessTweaker
         return true;
     }
 
-    public bool TryBoostGame(int pid, out string? error)
+    public bool TryBoostGame(int pid, bool highPriority, long affinityMask, out string? error)
     {
         error = null;
         BoostedPids.Add(pid);
+        BoostCalls.Add((pid, highPriority, affinityMask));
+        if (affinityMask > 0)
+        {
+            Affinity[pid] = affinityMask;
+            AffinityChanges.Add((pid, affinityMask));
+        }
+
+        return true;
+    }
+
+    public bool TryGetAffinity(int pid, out long mask, out string? error)
+    {
+        error = null;
+        mask = Affinity.TryGetValue(pid, out var value) ? value : 0xFFFF;
+        return true;
+    }
+
+    public bool TrySetAffinity(int pid, long mask, out string? error)
+    {
+        error = null;
+        if (FailAffinity)
+        {
+            error = "access denied";
+            return false;
+        }
+
+        AffinityChanges.Add((pid, mask));
+        Affinity[pid] = mask;
         return true;
     }
 
@@ -629,5 +661,97 @@ public class BoostEngineTests : IDisposable
         Assert.True(second.FullyRestored);
         Assert.False(engine.HasPendingRestore);
         Assert.Equal(new[] { "\\Path\\|TaskA" }, _system.TelemetryTasksEnabled);
+    }
+
+    [Fact]
+    public void Activate_WithPriorityMaskAndCoreZeroOption_AppliesChanges_AndRestoreRevertsAffinity()
+    {
+        var engine = CreateEngine();
+        var options = new BoostOptions
+        {
+            LowerPriorityApps = new[] { "chrome.exe" },
+            BoostGameProcess = true,
+            UseAboveNormalForGames = true,
+            GameCoreMask = 0x3,
+            KeepBackgroundOffCoreZero = true,
+        };
+
+        engine.Activate(Array.Empty<string>(), Array.Empty<string>(), new[] { "cs2.exe" }, boostOptions: options);
+
+        // The game gets Above Normal (not High, never Realtime) and the chosen safe core mask.
+        Assert.Contains(_tweaker.BoostCalls, c => c.Pid == 30 && !c.HighPriority && c.AffinityMask == 0x3);
+
+        // Low-priority background apps leave core 0, and the old mask is kept for Restore.
+        var expectedMask = CpuMasks.AllExceptCoreZero(Environment.ProcessorCount);
+        if (expectedMask > 0)
+        {
+            Assert.Equal(expectedMask, _tweaker.Affinity[10]);
+            var saved = Assert.Single(engine.GetState().LoweredAffinity);
+            Assert.Equal(10, saved.Pid);
+            Assert.Equal(0xFFFF, saved.PreviousMask);
+        }
+
+        var restored = engine.Restore();
+        Assert.True(restored.FullyRestored);
+        Assert.Empty(engine.GetState().LoweredAffinity);
+        if (expectedMask > 0)
+        {
+            Assert.Equal(0xFFFF, _tweaker.Affinity[10]);
+            Assert.Contains(_logs, l => l.Message.Contains("Restored CPU affinity for chrome.exe"));
+        }
+    }
+
+    [Fact]
+    public void Activate_WithHighPriority_IsTheDefaultGameBoost()
+    {
+        var engine = CreateEngine();
+        engine.Activate(
+            Array.Empty<string>(), Array.Empty<string>(), new[] { "cs2.exe" },
+            boostOptions: new BoostOptions { BoostGameProcess = true });
+
+        Assert.Contains(_tweaker.BoostCalls, c => c.Pid == 30 && c.HighPriority && c.AffinityMask == 0);
+        Assert.Contains(_logs, l => l.Message.Contains("set to High priority"));
+    }
+
+    [Fact]
+    public void RefreshRunningGames_BoostsLateGame_AndLogsWhenBoostedGameCloses()
+    {
+        var engine = CreateEngine();
+        var options = new BoostOptions { BoostGameProcess = true };
+        engine.Activate(Array.Empty<string>(), Array.Empty<string>(), new[] { "cs2.exe" }, boostOptions: options);
+        Assert.Contains(30, _tweaker.BoostedPids);
+        Assert.True(engine.HasBoostedGames);
+
+        // The game closes. Nothing needs a priority change, and the log says so.
+        _catalog.Processes.RemoveAll(p => p.Pid == 30);
+        engine.RefreshRunningGames(options, new[] { "cs2.exe" });
+        Assert.False(engine.HasBoostedGames);
+        Assert.Contains(_logs, l => l.Message.Contains("Game closed: cs2.exe"));
+        Assert.DoesNotContain(_tweaker.PriorityChanges, p => p.Pid == 30);
+
+        // A new game process starts while Game Mode is already active and is boosted too.
+        _catalog.Processes.Add(new ProcessSnapshot(31, "cs2.exe", 3000, 10));
+        engine.RefreshRunningGames(options, new[] { "cs2.exe" });
+        Assert.Contains(31, _tweaker.BoostedPids);
+        Assert.True(engine.HasBoostedGames);
+
+        // Restore puts a still-running game back to Normal priority.
+        engine.Restore();
+        Assert.Contains(_tweaker.PriorityChanges, p => p.Pid == 31 && p.Priority == "Normal");
+    }
+
+    [Fact]
+    public void Activate_WhenAffinityFails_DoesNotKeepFailedItem()
+    {
+        _tweaker.FailAffinity = true;
+        var engine = CreateEngine();
+        engine.Activate(
+            Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(),
+            boostOptions: new BoostOptions { LowerPriorityApps = new[] { "chrome.exe" }, KeepBackgroundOffCoreZero = true });
+
+        Assert.Empty(engine.GetState().LoweredAffinity);
+        Assert.Contains(_logs, l => l.Level == LogLevel.Warning && l.Message.Contains("Could not move chrome.exe off core 0"));
+        var restored = engine.Restore();
+        Assert.True(restored.FullyRestored);
     }
 }

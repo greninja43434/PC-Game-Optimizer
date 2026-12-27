@@ -48,6 +48,9 @@ internal static class Theme
     public static readonly Font StatLabel = Semibold(7.5f);
     public static readonly Font Mono = new("Consolas", 9f);
 
+    /// <summary>Monospace digits so RAM and CPU columns line up vertically.</summary>
+    public static readonly Font Number = new("Consolas", 8.75f);
+
     private static Font Semibold(float size)
     {
         try

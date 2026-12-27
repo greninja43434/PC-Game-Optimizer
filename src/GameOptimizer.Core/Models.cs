@@ -56,6 +56,18 @@ public sealed class AppSettings
     /// <summary>High priority, no power throttling and 0.5 ms timer for running games.</summary>
     public bool BoostGameProcess { get; set; } = true;
 
+    /// <summary>Use Above Normal priority for games instead of High. Realtime is never used.</summary>
+    public bool UseAboveNormalForGames { get; set; }
+
+    /// <summary>Safe CPU mask for the game process. Zero means all cores.</summary>
+    public long GameCoreMask { get; set; }
+
+    /// <summary>Keep low-priority background apps off CPU core 0 while Game Mode is active.</summary>
+    public bool KeepBackgroundOffCoreZero { get; set; }
+
+    /// <summary>Last profile preset applied: Custom, Competitive or Chill.</summary>
+    public string Profile { get; set; } = "Custom";
+
     /// <summary>Turn off mouse acceleration while Game Mode is active.</summary>
     public bool MouseTweaks { get; set; } = true;
 
@@ -131,6 +143,10 @@ public sealed class AppSettings
             PauseCloudSync = PauseCloudSync,
             LowerPriorityApps = new List<string>(LowerPriorityApps),
             BoostGameProcess = BoostGameProcess,
+            UseAboveNormalForGames = UseAboveNormalForGames,
+            GameCoreMask = GameCoreMask,
+            KeepBackgroundOffCoreZero = KeepBackgroundOffCoreZero,
+            Profile = Profile,
             MouseTweaks = MouseTweaks,
             PauseDefenderScans = PauseDefenderScans,
             PauseTelemetryTasks = PauseTelemetryTasks,
@@ -161,6 +177,7 @@ public sealed class StateBackup
     // ---- Optional boost steps that need a revert ----
     public List<SuspendedProcess> SuspendedProcesses { get; set; } = new();
     public List<string> LoweredPriorityApps { get; set; } = new();
+    public List<AffinityChange> LoweredAffinity { get; set; } = new();
     public List<string> DefenderTasksPaused { get; set; } = new();
     public List<string> TelemetryTasksPaused { get; set; } = new();
     public List<RegistryChange> RegistryChanges { get; set; } = new();
@@ -178,6 +195,7 @@ public sealed class StateBackup
         + (PreviousPowerPlanGuid.HasValue ? 1 : 0)
         + SuspendedProcesses.Count
         + LoweredPriorityApps.Count
+        + LoweredAffinity.Count
         + DefenderTasksPaused.Count
         + TelemetryTasksPaused.Count
         + RegistryChanges.Count
@@ -206,6 +224,7 @@ public sealed class StateBackup
             LastRestoredAt = LastRestoredAt,
             SuspendedProcesses = new List<SuspendedProcess>(SuspendedProcesses),
             LoweredPriorityApps = new List<string>(LoweredPriorityApps),
+            LoweredAffinity = new List<AffinityChange>(LoweredAffinity),
             DefenderTasksPaused = new List<string>(DefenderTasksPaused),
             TelemetryTasksPaused = new List<string>(TelemetryTasksPaused),
             RegistryChanges = new List<RegistryChange>(RegistryChanges),

@@ -18,6 +18,7 @@ internal sealed partial class MainForm : Form
     private readonly IPingService _pingService;
     private readonly IStorageAdvisor _storage;
     private readonly IStartupManager _startup;
+    private readonly ICacheCleaner _cacheCleaner;
     private readonly PageFileUndoStore _pageFileUndoStore;
     private PageFileUndo? _pageFileUndo;
     private IFpsCapture? _fpsCapture;
@@ -63,6 +64,7 @@ internal sealed partial class MainForm : Form
         _pingService = new NetworkPingService();
         _storage = new WindowsStorageAdvisor();
         _startup = new WindowsStartupManager(AppPaths.Folder);
+        _cacheCleaner = new ShaderCacheCleaner();
         _pageFileUndoStore = new PageFileUndoStore(Path.Combine(AppPaths.Folder, "pagefile-backup.json"));
         _engine = new GameOptimizerEngine(
             _power,
@@ -221,6 +223,7 @@ internal sealed partial class MainForm : Form
             RefreshPowerPlanLabel();
             UpdateStats(snapshot);
             RebuildProcessRows();
+            await RefreshGameBoostAsync();
             await CheckAutoDetectAsync(snapshot);
             await MaybeAutoCleanAsync(snapshot);
         }
@@ -243,14 +246,45 @@ internal sealed partial class MainForm : Form
 
     private void UpdateStats(LiveSnapshot snapshot)
     {
-        _cpuCard.SetValue($"{snapshot.CpuPercent:0}%");
-        _gpuCard.SetValue(snapshot.GpuPercent >= 0 ? $"{snapshot.GpuPercent:0}%" : "\u2014");
-        _vramCard.SetValue(snapshot.VramTotalMb > 0
-            ? $"{snapshot.VramUsedMb / 1024.0:0.0} / {snapshot.VramTotalMb / 1024.0:0.0} GB"
-            : "\u2014");
+        // Thin progress bars inside the cards show usage at a glance. Memory turns amber above 85% and red above 90%.
+        _cpuCard.SetState($"{snapshot.CpuPercent:0}%", snapshot.CpuPercent / 100.0, null, null);
+        if (snapshot.GpuPercent >= 0)
+        {
+            _gpuCard.SetState($"{snapshot.GpuPercent:0}%", snapshot.GpuPercent / 100.0, null, null);
+        }
+        else
+        {
+            _gpuCard.SetState("N/A", null, Theme.TextMuted, Theme.TextMuted);
+        }
+
+        if (snapshot.VramTotalMb > 0)
+        {
+            var vramFraction = snapshot.VramUsedMb / (double)snapshot.VramTotalMb;
+            _vramCard.SetState(
+                $"{snapshot.VramUsedMb / 1024.0:0.0} / {snapshot.VramTotalMb / 1024.0:0.0} GB",
+                vramFraction, null, null);
+        }
+        else
+        {
+            _vramCard.SetState("N/A", null, Theme.TextMuted, Theme.TextMuted);
+        }
+
         if (snapshot.TotalMemoryMb > 0)
         {
-            _memCard.SetValue($"{snapshot.UsedMemoryMb / 1024.0:0.0} / {snapshot.TotalMemoryMb / 1024.0:0.0} GB");
+            var memoryFraction = snapshot.UsedMemoryMb / (double)snapshot.TotalMemoryMb;
+            var memoryText = $"{snapshot.UsedMemoryMb / 1024.0:0.0} / {snapshot.TotalMemoryMb / 1024.0:0.0} GB";
+            if (memoryFraction >= 0.90)
+            {
+                _memCard.SetState(memoryText, memoryFraction, Theme.Danger, Theme.Danger);
+            }
+            else if (memoryFraction >= 0.85)
+            {
+                _memCard.SetState(memoryText, memoryFraction, Theme.Warning, Theme.Warning);
+            }
+            else
+            {
+                _memCard.SetState(memoryText, memoryFraction, null, null);
+            }
         }
 
         if (_ramResultText == null)
@@ -259,10 +293,41 @@ internal sealed partial class MainForm : Form
                 ? $"Free RAM right now: {snapshot.FreeMemoryMb:N0} MB"
                 : "Free RAM right now: \u2014 MB";
             _ramResultLabel.ForeColor = Theme.TextMuted;
+            _ramResultLabel.FillColor = Theme.SurfaceAlt;
         }
         else
         {
             UpdateRamResultLabel();
+        }
+    }
+
+    /// <summary>Boosts games that start while Game Mode is active and logs when a boosted game closes.</summary>
+    private async Task RefreshGameBoostAsync()
+    {
+        if (!_engine.IsActive || _busy || _benchmarking || _closing)
+        {
+            return;
+        }
+
+        if (!_settings.BoostGameProcess || _settings.MonitoredGames.Count == 0)
+        {
+            return;
+        }
+
+        if (CurrentDetectedGames().Count == 0 && !_engine.HasBoostedGames)
+        {
+            return;
+        }
+
+        var boost = BuildBoostOptions();
+        var games = _settings.MonitoredGames.ToList();
+        try
+        {
+            await Task.Run(() => _engine.RefreshRunningGames(boost, games));
+        }
+        catch
+        {
+            // Game boost tracking never stops the live refresh.
         }
     }
 
@@ -289,6 +354,7 @@ internal sealed partial class MainForm : Form
                 IsProtected = info.IsProtected,
                 ProtectedReason = info.Label,
                 Status = info.IsProtected ? info.Label : willClose ? "Will close in Game Mode" : "Not closed",
+                Icon = ProcessIconCache.Get(process.Name),
             });
         }
 
@@ -370,6 +436,10 @@ internal sealed partial class MainForm : Form
         _clearRamButton.Enabled = !busy;
         _refreshButton.Enabled = !busy;
         _bannerButton.Enabled = !busy;
+        if (_cacheButton != null)
+        {
+            _cacheButton.Enabled = !busy;
+        }
         UpdateModeUi();
 
         if (!busy && _closeRequested)
