@@ -44,7 +44,7 @@ internal static class Theme
     public static readonly Font Button = Semibold(9f);
     public static readonly Font ButtonBig = Semibold(10.5f);
     public static readonly Font Section = Semibold(7.75f);
-    public static readonly Font StatValue = Semibold(13.5f);
+    public static readonly Font StatValue = Semibold(12.5f);
     public static readonly Font StatLabel = Semibold(7.5f);
     public static readonly Font Mono = new("Consolas", 9f);
 

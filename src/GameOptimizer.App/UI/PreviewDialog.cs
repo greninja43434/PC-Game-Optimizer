@@ -191,9 +191,11 @@ internal sealed class PreviewDialog : Form
         AddSpacer();
 
         AddHeading("MEMORY");
-        AddBullet($"Working sets of up to {_plan.ProcessesToTrim} background processes will be trimmed after the apps close.");
+        AddBullet($"Working sets of up to {_plan.ProcessesToTrim} background processes will be trimmed after the apps close, and the standby memory list will be cleared.");
         AddSpacer();
-        AddLine("Restore puts the power plan and paused services back the way they were. Closed apps are not reopened.", Theme.TextMuted);
+        AddLine("Extra steps follow the Boost tab: game priority and timer, mouse acceleration, game graphics, network priority, cloud sync, Defender scans and lower priority apps.", Theme.TextMuted);
+        AddSpacer();
+        AddLine("Restore puts the power plan, paused services and Boost changes back the way they were. Closed apps are not reopened.", Theme.TextMuted);
 
         _previewBox.ReadOnly = true;
         _previewBox.SelectionStart = 0;

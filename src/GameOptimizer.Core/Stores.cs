@@ -107,6 +107,23 @@ public sealed class SettingsStore
         }
 
         clean.MonitoredGames.AddRange(NormalizeList(settings.MonitoredGames));
+
+        clean.AutoCleanEnabled = settings.AutoCleanEnabled;
+        clean.AutoCleanMinutes = Math.Clamp(settings.AutoCleanMinutes, 1, 60);
+        clean.PauseCloudSync = settings.PauseCloudSync;
+        clean.BoostGameProcess = settings.BoostGameProcess;
+        clean.MouseTweaks = settings.MouseTweaks;
+        clean.PauseDefenderScans = settings.PauseDefenderScans;
+        clean.PauseTelemetryTasks = settings.PauseTelemetryTasks;
+        clean.ApplyGameGraphics = settings.ApplyGameGraphics;
+        clean.NetworkPriority = settings.NetworkPriority;
+
+        // Helpers are a fixed catalog. Unknown names are dropped.
+        clean.CloseHelpers.AddRange(NormalizeList(settings.CloseHelpers).Where(HelperCatalog.IsKnown));
+
+        // The game list wins: a monitored game is never lowered in priority.
+        var games = new HashSet<string>(clean.MonitoredGames, StringComparer.Ordinal);
+        clean.LowerPriorityApps.AddRange(NormalizeList(settings.LowerPriorityApps).Where(n => !games.Contains(n)).Take(100));
         return clean;
     }
 

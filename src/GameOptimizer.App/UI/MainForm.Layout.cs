@@ -8,6 +8,8 @@ internal sealed partial class MainForm
     private Label _appSubtitle = null!;
     private StatusPill _statusPill = null!;
     private StatCard _cpuCard = null!;
+    private StatCard _gpuCard = null!;
+    private StatCard _vramCard = null!;
     private StatCard _memCard = null!;
     private StatCard _powerCard = null!;
     private FlowLayoutPanel _statsFlow = null!;
@@ -26,6 +28,7 @@ internal sealed partial class MainForm
     private Label _modeSummary = null!;
     private AccentButton _bigButton = null!;
     private DarkCheckBox _dryRunCheck = null!;
+    private DarkCheckBox _autoCleanCheck = null!;
     private RoundedPanel _ramCard = null!;
     private AccentButton _clearRamButton = null!;
     private Label _ramResultLabel = null!;
@@ -54,8 +57,8 @@ internal sealed partial class MainForm
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         Font = Theme.Base;
-        ClientSize = new Size(1200, 760);
-        MinimumSize = new Size(1040, 660);
+        ClientSize = new Size(1240, 780);
+        MinimumSize = new Size(1120, 680);
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
 
@@ -139,7 +142,7 @@ internal sealed partial class MainForm
 
         _appSubtitle = new Label
         {
-            Text = "Lightweight game booster  \u00b7  Open source  \u00b7  v1.0.0",
+            Text = "Lightweight game booster  \u00b7  Open source  \u00b7  v1.1.0",
             Font = Theme.Small,
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Bg,
@@ -151,9 +154,11 @@ internal sealed partial class MainForm
         _statusPill = new StatusPill("GAME MODE OFF") { Location = new Point(230, 20) };
         header.Controls.Add(_statusPill);
 
-        _cpuCard = new StatCard("CPU usage", Theme.Accent, 112);
-        _memCard = new StatCard("Memory", Color.FromArgb(0x9F, 0x8C, 0xFF), 168);
-        _powerCard = new StatCard("Power plan", Theme.Warning, 196);
+        _cpuCard = new StatCard("CPU", Theme.Accent, 88);
+        _gpuCard = new StatCard("GPU", Color.FromArgb(0xFF, 0x9F, 0x43), 118);
+        _vramCard = new StatCard("VRAM", Color.FromArgb(0x5A, 0xD6, 0xE8), 142);
+        _memCard = new StatCard("Memory", Color.FromArgb(0x9F, 0x8C, 0xFF), 158);
+        _powerCard = new StatCard("Power plan", Theme.Warning, 172);
 
         _statsFlow = new FlowLayoutPanel
         {
@@ -167,9 +172,13 @@ internal sealed partial class MainForm
         };
         _powerCard.Margin = new Padding(8, 0, 0, 0);
         _memCard.Margin = new Padding(8, 0, 0, 0);
+        _vramCard.Margin = new Padding(8, 0, 0, 0);
+        _gpuCard.Margin = new Padding(8, 0, 0, 0);
         _cpuCard.Margin = new Padding(8, 0, 0, 0);
         _statsFlow.Controls.Add(_powerCard);
         _statsFlow.Controls.Add(_memCard);
+        _statsFlow.Controls.Add(_vramCard);
+        _statsFlow.Controls.Add(_gpuCard);
         _statsFlow.Controls.Add(_cpuCard);
         header.Controls.Add(_statsFlow);
 
@@ -260,13 +269,19 @@ internal sealed partial class MainForm
         };
         var processesTab = new NavTabButton("Processes");
         var autoTab = new NavTabButton("Auto-Detect");
+        var boostTab = new NavTabButton("Boost");
+        var startupTab = new NavTabButton("Startup");
         var whitelistTab = new NavTabButton("Whitelist");
-        _tabButtons = new[] { processesTab, autoTab, whitelistTab };
+        _tabButtons = new[] { processesTab, autoTab, boostTab, startupTab, whitelistTab };
         processesTab.Click += (_, _) => SelectTab(0);
         autoTab.Click += (_, _) => SelectTab(1);
-        whitelistTab.Click += (_, _) => SelectTab(2);
+        boostTab.Click += (_, _) => SelectTab(2);
+        startupTab.Click += (_, _) => SelectTab(3);
+        whitelistTab.Click += (_, _) => SelectTab(4);
         _tabStrip.Controls.Add(processesTab);
         _tabStrip.Controls.Add(autoTab);
+        _tabStrip.Controls.Add(boostTab);
+        _tabStrip.Controls.Add(startupTab);
         _tabStrip.Controls.Add(whitelistTab);
         _tabArea.Controls.Add(_tabStrip);
 
@@ -275,7 +290,7 @@ internal sealed partial class MainForm
             Padding = new Padding(16, 14, 16, 14),
             Radius = 14,
         };
-        _tabPanels = new[] { BuildProcessesTab(), BuildAutoDetectTab(), BuildWhitelistTab() };
+        _tabPanels = new[] { BuildProcessesTab(), BuildAutoDetectTab(), BuildBoostTab(), BuildStartupTab(), BuildWhitelistTab() };
         foreach (var panel in _tabPanels)
         {
             panel.Visible = false;
@@ -307,12 +322,12 @@ internal sealed partial class MainForm
         _sidebar.SetBounds(padX, padTop, sidebarWidth, innerHeight);
         _tabArea.SetBounds(tabX, padTop, Math.Max(S(200), width - tabX - padX), innerHeight);
 
-        // Game Mode card (276) + gap (14) + RAM card (166). When the window is short, the sidebar scrolls.
-        var cardsHeight = S(456);
+        // Game Mode card (306) + gap (14) + RAM card (166). When the window is short, the sidebar scrolls.
+        var cardsHeight = S(486);
         var reserveForScrollbar = innerHeight < cardsHeight ? SystemInformation.VerticalScrollBarWidth + S(2) : 0;
         var cardWidth = Math.Max(S(200), sidebarWidth - reserveForScrollbar);
-        _gameModeCard.SetBounds(0, 0, cardWidth, S(276));
-        _ramCard.SetBounds(0, S(290), cardWidth, S(166));
+        _gameModeCard.SetBounds(0, 0, cardWidth, S(306));
+        _ramCard.SetBounds(0, S(320), cardWidth, S(166));
         _sidebar.AutoScrollMinSize = new Size(0, cardsHeight + S(2));
 
         var stripHeight = S(42);
@@ -371,6 +386,13 @@ internal sealed partial class MainForm
         _dryRunCheck.CheckedChanged += OnDryRunChanged;
         card.Controls.Add(_dryRunCheck);
 
+        _autoCleanCheck = new DarkCheckBox("Auto RAM clean every 5 min in game")
+        {
+            Location = new Point(18, 218),
+            Size = new Size(282, 24),
+        };
+        card.Controls.Add(_autoCleanCheck);
+
         _modeSummary = new Label
         {
             Text = string.Empty,
@@ -378,7 +400,7 @@ internal sealed partial class MainForm
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Surface,
             AutoSize = false,
-            Location = new Point(18, 220),
+            Location = new Point(18, 250),
             Size = new Size(282, 46),
         };
         card.Controls.Add(_modeSummary);
@@ -393,7 +415,7 @@ internal sealed partial class MainForm
 
         var description = new Label
         {
-            Text = "Trims unused working-set memory from background apps with the standard Windows API.",
+            Text = "Trims background app memory and clears the Windows standby memory list.",
             Font = Theme.Base,
             ForeColor = Theme.TextSecondary,
             BackColor = Theme.Surface,

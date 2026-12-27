@@ -39,6 +39,49 @@ public sealed class AppSettings
 
     public bool DryRun { get; set; }
 
+    /// <summary>Trim background memory (and standby memory) while a game is running.</summary>
+    public bool AutoCleanEnabled { get; set; } = true;
+
+    public int AutoCleanMinutes { get; set; } = 5;
+
+    /// <summary>Hidden helpers (updaters, crash reporters) that Game Mode closes.</summary>
+    public List<string> CloseHelpers { get; set; } = new();
+
+    /// <summary>Pause cloud sync tools while a game runs and resume them afterwards.</summary>
+    public bool PauseCloudSync { get; set; } = true;
+
+    /// <summary>Apps set to Below Normal priority while Game Mode is active.</summary>
+    public List<string> LowerPriorityApps { get; set; } = new();
+
+    /// <summary>High priority, no power throttling and 0.5 ms timer for running games.</summary>
+    public bool BoostGameProcess { get; set; } = true;
+
+    /// <summary>Turn off mouse acceleration while Game Mode is active.</summary>
+    public bool MouseTweaks { get; set; } = true;
+
+    /// <summary>Pause Windows Defender scheduled scan tasks while Game Mode is active.</summary>
+    public bool PauseDefenderScans { get; set; } = true;
+
+    /// <summary>Pause Windows tips and telemetry scheduled tasks while Game Mode is active.</summary>
+    public bool PauseTelemetryTasks { get; set; } = true;
+
+    /// <summary>Per-game GPU preference and fullscreen optimizations.</summary>
+    public bool ApplyGameGraphics { get; set; } = true;
+
+    /// <summary>Mark running games' traffic with DSCP 46 while Game Mode is active.</summary>
+    public bool NetworkPriority { get; set; } = true;
+
+    public static readonly string[] DefaultLowerPriorityApps =
+    {
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "opera.exe",
+        "brave.exe",
+        "qbittorrent.exe",
+        "utorrent.exe",
+    };
+
     public static readonly string[] DefaultCloseApps =
     {
         "onedrive.exe",
@@ -67,6 +110,8 @@ public sealed class AppSettings
             settings.Whitelist.Add(new WhitelistEntry { Name = name, Enabled = true });
         }
 
+        settings.CloseHelpers.AddRange(HelperCatalog.Defaults);
+        settings.LowerPriorityApps.AddRange(DefaultLowerPriorityApps);
         return settings;
     }
 
@@ -80,6 +125,17 @@ public sealed class AppSettings
             AutoDetectEnabled = AutoDetectEnabled,
             MonitoredGames = new List<string>(MonitoredGames),
             DryRun = DryRun,
+            AutoCleanEnabled = AutoCleanEnabled,
+            AutoCleanMinutes = AutoCleanMinutes,
+            CloseHelpers = new List<string>(CloseHelpers),
+            PauseCloudSync = PauseCloudSync,
+            LowerPriorityApps = new List<string>(LowerPriorityApps),
+            BoostGameProcess = BoostGameProcess,
+            MouseTweaks = MouseTweaks,
+            PauseDefenderScans = PauseDefenderScans,
+            PauseTelemetryTasks = PauseTelemetryTasks,
+            ApplyGameGraphics = ApplyGameGraphics,
+            NetworkPriority = NetworkPriority,
         };
     }
 }
@@ -102,10 +158,36 @@ public sealed class StateBackup
     public List<string> PausedServices { get; set; } = new();
     public DateTimeOffset? LastRestoredAt { get; set; }
 
+    // ---- Optional boost steps that need a revert ----
+    public List<SuspendedProcess> SuspendedProcesses { get; set; } = new();
+    public List<string> LoweredPriorityApps { get; set; } = new();
+    public List<string> DefenderTasksPaused { get; set; } = new();
+    public List<string> TelemetryTasksPaused { get; set; } = new();
+    public List<RegistryChange> RegistryChanges { get; set; } = new();
+    public List<string> QosPolicies { get; set; } = new();
+    public bool MouseTweaksApplied { get; set; }
+    public int? PreviousMouseThreshold1 { get; set; }
+    public int? PreviousMouseThreshold2 { get; set; }
+    public int? PreviousMouseAcceleration { get; set; }
+    public bool TimerResolutionRaised { get; set; }
+
+    /// <summary>Items still left to revert, not counting the active session itself.</summary>
+    [JsonIgnore]
+    public int PendingItemCount =>
+        PausedServices.Count
+        + (PreviousPowerPlanGuid.HasValue ? 1 : 0)
+        + SuspendedProcesses.Count
+        + LoweredPriorityApps.Count
+        + DefenderTasksPaused.Count
+        + TelemetryTasksPaused.Count
+        + RegistryChanges.Count
+        + QosPolicies.Count
+        + (MouseTweaksApplied ? 1 : 0)
+        + (TimerResolutionRaised ? 1 : 0);
+
     /// <summary>True when changes exist that still need to be reverted.</summary>
     [JsonIgnore]
-    public bool HasPendingRestore =>
-        IsActive || PausedServices.Count > 0 || PreviousPowerPlanGuid.HasValue;
+    public bool HasPendingRestore => IsActive || PendingItemCount > 0;
 
     public StateBackup Clone()
     {
@@ -122,6 +204,17 @@ public sealed class StateBackup
             AppliedPowerPlanName = AppliedPowerPlanName,
             PausedServices = new List<string>(PausedServices),
             LastRestoredAt = LastRestoredAt,
+            SuspendedProcesses = new List<SuspendedProcess>(SuspendedProcesses),
+            LoweredPriorityApps = new List<string>(LoweredPriorityApps),
+            DefenderTasksPaused = new List<string>(DefenderTasksPaused),
+            TelemetryTasksPaused = new List<string>(TelemetryTasksPaused),
+            RegistryChanges = new List<RegistryChange>(RegistryChanges),
+            QosPolicies = new List<string>(QosPolicies),
+            MouseTweaksApplied = MouseTweaksApplied,
+            PreviousMouseThreshold1 = PreviousMouseThreshold1,
+            PreviousMouseThreshold2 = PreviousMouseThreshold2,
+            PreviousMouseAcceleration = PreviousMouseAcceleration,
+            TimerResolutionRaised = TimerResolutionRaised,
         };
     }
 }

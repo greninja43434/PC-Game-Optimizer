@@ -12,6 +12,11 @@ public sealed class GameOptimizerEngine
     private readonly IMemoryCleaner _memory;
     private readonly IProcessCatalog _catalog;
     private readonly StateStore _stateStore;
+    private readonly IStandbyListCleaner? _standby;
+    private readonly IProcessTweaker? _tweaker;
+    private readonly ISystemTweaker? _system;
+    private readonly IRegistryTweaker? _registry;
+    private readonly IQosPolicyService? _qos;
     private readonly object _gate = new();
     private StateBackup _state;
 
@@ -25,7 +30,12 @@ public sealed class GameOptimizerEngine
         IMemoryCleaner memory,
         IProcessCatalog catalog,
         StateStore stateStore,
-        StateBackup initialState)
+        StateBackup initialState,
+        IStandbyListCleaner? standby = null,
+        IProcessTweaker? tweaker = null,
+        ISystemTweaker? system = null,
+        IRegistryTweaker? registry = null,
+        IQosPolicyService? qos = null)
     {
         _power = power;
         _services = services;
@@ -34,6 +44,11 @@ public sealed class GameOptimizerEngine
         _catalog = catalog;
         _stateStore = stateStore;
         _state = initialState.Clone();
+        _standby = standby;
+        _tweaker = tweaker;
+        _system = system;
+        _registry = registry;
+        _qos = qos;
     }
 
     public StateBackup GetState()
@@ -174,7 +189,8 @@ public sealed class GameOptimizerEngine
         IReadOnlyCollection<string> userWhitelist,
         IReadOnlyCollection<string> monitoredGames,
         bool autoStarted = false,
-        string? autoStartedBy = null)
+        string? autoStartedBy = null,
+        BoostOptions? boostOptions = null)
     {
         if (HasPendingRestore)
         {
@@ -200,18 +216,45 @@ public sealed class GameOptimizerEngine
             s.PreviousPowerPlanName = null;
             s.AppliedPowerPlanGuid = null;
             s.AppliedPowerPlanName = null;
+            s.SuspendedProcesses.Clear();
+            s.LoweredPriorityApps.Clear();
+            s.DefenderTasksPaused.Clear();
+            s.TelemetryTasksPaused.Clear();
+            s.RegistryChanges.Clear();
+            s.QosPolicies.Clear();
+            s.MouseTweaksApplied = false;
+            s.PreviousMouseThreshold1 = null;
+            s.PreviousMouseThreshold2 = null;
+            s.PreviousMouseAcceleration = null;
+            s.TimerResolutionRaised = false;
         });
 
+        var boost = boostOptions ?? BoostOptions.Disabled;
         var (planSwitched, planName) = ApplyPowerPlan();
         var servicesPaused = PauseServices();
-        var (appsClosed, appRamFreed) = CloseSelectedApps(closeApps, userWhitelist, monitoredGames);
+        var suspendedNames = PauseCloudSync(boost);
+        PauseDefenderTasks(boost);
+        PauseTelemetryTasks(boost);
+        BoostRunningGames(boost, monitoredGames);
+        ApplyMouseTweaks(boost);
+        RaiseTimerResolution(boost);
+        ApplyGameGraphics(boost, monitoredGames);
+        ApplyNetworkPriority(boost, monitoredGames);
+
+        var closeList = closeApps.Concat(boost.HelperApps).ToList();
+        var (appsClosed, appRamFreed) = CloseSelectedApps(closeList, userWhitelist, monitoredGames, suspendedNames);
+        LowerAppPriorities(boost, userWhitelist, monitoredGames, suspendedNames);
 
         var trim = new MemoryCleanResult(0, 0, 0, 0);
         try
         {
             var protection = WhitelistPolicy.CreateContext(userWhitelist, monitoredGames);
-            trim = _memory.Clean(BuildTrimSkip(protection));
+            trim = TrimMemory(protection);
             LogInfo($"Trimmed working sets of {trim.ProcessesTrimmed} background processes. Free RAM: {trim.BeforeFreeMb:N0} MB \u2192 {trim.AfterFreeMb:N0} MB.");
+            if (trim.StandbyFreedMb > 0)
+            {
+                LogSuccess($"Standby memory cleared: {trim.StandbyFreedMb:N0} MB of cached data freed.");
+            }
         }
         catch (Exception ex)
         {
@@ -231,15 +274,27 @@ public sealed class GameOptimizerEngine
         return RestoreCore(emergency);
     }
 
-    /// <summary>Trims working sets of background processes and reports free RAM before and after.</summary>
-    public MemoryCleanResult CleanMemory(IReadOnlyCollection<string> userWhitelist, IReadOnlyCollection<string> monitoredGames)
+    /// <summary>Trims background working sets, clears the standby memory list and reports free RAM before and after.</summary>
+    public MemoryCleanResult CleanMemory(
+        IReadOnlyCollection<string> userWhitelist,
+        IReadOnlyCollection<string> monitoredGames,
+        bool automatic = false)
     {
         try
         {
             var protection = WhitelistPolicy.CreateContext(userWhitelist, monitoredGames);
-            var result = _memory.Clean(BuildTrimSkip(protection));
+            var result = TrimMemory(protection);
             var sign = result.FreedMb >= 0 ? "+" : string.Empty;
-            LogSuccess($"RAM cleaned: {result.BeforeFreeMb:N0} MB \u2192 {result.AfterFreeMb:N0} MB free ({sign}{result.FreedMb:N0} MB, {result.ProcessesTrimmed} processes trimmed).");
+            var standby = result.StandbyFreedMb > 0 ? $" Standby memory cleared: {result.StandbyFreedMb:N0} MB." : string.Empty;
+            if (automatic)
+            {
+                LogInfo($"Auto RAM clean: free RAM {result.BeforeFreeMb:N0} MB \u2192 {result.AfterFreeMb:N0} MB ({sign}{result.FreedMb:N0} MB, {result.ProcessesTrimmed} processes trimmed).");
+            }
+            else
+            {
+                LogSuccess($"RAM cleaned: {result.BeforeFreeMb:N0} MB \u2192 {result.AfterFreeMb:N0} MB free ({sign}{result.FreedMb:N0} MB, {result.ProcessesTrimmed} processes trimmed).{standby}");
+            }
+
             return result;
         }
         catch (Exception ex)
@@ -247,6 +302,34 @@ public sealed class GameOptimizerEngine
             LogError($"RAM clean failed: {ex.Message}");
             return new MemoryCleanResult(0, 0, 0, 0);
         }
+    }
+
+    private MemoryCleanResult TrimMemory(ProtectionContext protection)
+    {
+        var trim = _memory.Clean(BuildTrimSkip(protection));
+        var standbyFreed = 0L;
+        if (_standby != null)
+        {
+            try
+            {
+                if (_standby.TryClear(out var freed, out var error))
+                {
+                    standbyFreed = Math.Max(0, freed);
+                }
+                else if (!string.IsNullOrEmpty(error))
+                {
+                    LogWarning($"Standby memory could not be cleared: {error}");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"Standby memory could not be cleared: {ex.Message}");
+            }
+        }
+
+        return standbyFreed > 0
+            ? new MemoryCleanResult(trim.BeforeFreeMb, trim.AfterFreeMb + standbyFreed, trim.FreedMb + standbyFreed, trim.ProcessesTrimmed, standbyFreed)
+            : trim;
     }
 
     private (bool Switched, string? PlanName) ApplyPowerPlan()
@@ -348,7 +431,8 @@ public sealed class GameOptimizerEngine
     private (int AppsClosed, double RamFreedMb) CloseSelectedApps(
         IReadOnlyList<string> closeApps,
         IReadOnlyCollection<string> userWhitelist,
-        IReadOnlyCollection<string> monitoredGames)
+        IReadOnlyCollection<string> monitoredGames,
+        IReadOnlyCollection<string>? pausedNames = null)
     {
         var protection = WhitelistPolicy.CreateContext(userWhitelist, monitoredGames);
         List<ProcessSnapshot> running;
@@ -369,6 +453,12 @@ public sealed class GameOptimizerEngine
             if (protection.IsProtected(name))
             {
                 LogInfo($"{name} is protected and was not closed.");
+                continue;
+            }
+
+            if (pausedNames != null && pausedNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                LogInfo($"{name} is paused for cloud sync, so it was not closed. It resumes when Game Mode ends.");
                 continue;
             }
 
@@ -407,6 +497,781 @@ public sealed class GameOptimizerEngine
         }
 
         return (appsClosed, ramFreed);
+    }
+
+    private List<ProcessSnapshot> RunningProcesses()
+    {
+        try
+        {
+            return _catalog.GetUserProcesses().ToList();
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"Could not list running processes: {ex.Message}");
+            return new List<ProcessSnapshot>();
+        }
+    }
+
+    private List<ProcessSnapshot> RunningGames(IReadOnlyCollection<string> monitoredGames)
+    {
+        var games = SettingsStore.NormalizeList(monitoredGames);
+        if (games.Count == 0)
+        {
+            return new List<ProcessSnapshot>();
+        }
+
+        var set = new HashSet<string>(games, StringComparer.Ordinal);
+        return RunningProcesses().Where(p => set.Contains(p.Name)).ToList();
+    }
+
+    private HashSet<string> PauseCloudSync(BoostOptions boost)
+    {
+        var paused = new HashSet<string>(StringComparer.Ordinal);
+        if (!boost.PauseCloudSync || _tweaker == null || boost.CloudSyncApps.Count == 0)
+        {
+            return paused;
+        }
+
+        var running = RunningProcesses();
+        foreach (var app in SettingsStore.NormalizeList(boost.CloudSyncApps))
+        {
+            var matches = running.Where(p => string.Equals(p.Name, app, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count == 0)
+            {
+                continue;
+            }
+
+            var any = false;
+            foreach (var process in matches)
+            {
+                try
+                {
+                    if (_tweaker.TrySuspend(process.Pid, out var error))
+                    {
+                        AddSuspended(process.Pid, process.Name);
+                        any = true;
+                    }
+                    else if (error != null)
+                    {
+                        LogWarning($"Could not pause cloud sync app {app}: {error}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"Could not pause cloud sync app {app}: {ex.Message}");
+                }
+            }
+
+            if (any)
+            {
+                paused.Add(app);
+                LogSuccess($"Paused cloud sync: {app}. It resumes when Game Mode ends.");
+            }
+        }
+
+        return paused;
+    }
+
+    private void AddSuspended(int pid, string name)
+    {
+        Update(s =>
+        {
+            if (!s.SuspendedProcesses.Any(p => p.Pid == pid))
+            {
+                s.SuspendedProcesses.Add(new SuspendedProcess(pid, name));
+            }
+        });
+    }
+
+    private void RemoveSuspended(int pid)
+    {
+        Update(s => s.SuspendedProcesses.RemoveAll(p => p.Pid == pid));
+    }
+
+    private void PauseDefenderTasks(BoostOptions boost)
+    {
+        if (!boost.PauseDefenderScans || _system == null)
+        {
+            return;
+        }
+
+        var names = _system.DefenderTaskNames.ToList();
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        // Record intent first, then keep only the tasks that were really disabled.
+        Update(s =>
+        {
+            foreach (var name in names)
+            {
+                if (!s.DefenderTasksPaused.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    s.DefenderTasksPaused.Add(name);
+                }
+            }
+        });
+
+        IReadOnlyList<string> disabled;
+        try
+        {
+            if (!_system.TryDisableDefenderTasks(out disabled, out var error))
+            {
+                Update(s => s.DefenderTasksPaused.RemoveAll(n => names.Contains(n, StringComparer.OrdinalIgnoreCase)));
+                if (!string.IsNullOrEmpty(error))
+                {
+                    LogWarning($"Windows Defender scheduled scans were not paused: {error}");
+                }
+
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Update(s => s.DefenderTasksPaused.RemoveAll(n => names.Contains(n, StringComparer.OrdinalIgnoreCase)));
+            LogWarning($"Windows Defender scheduled scans were not paused: {ex.Message}");
+            return;
+        }
+
+        var changed = new HashSet<string>(disabled, StringComparer.OrdinalIgnoreCase);
+        Update(s => s.DefenderTasksPaused.RemoveAll(n => !changed.Contains(n)));
+        if (disabled.Count > 0)
+        {
+            LogSuccess($"Paused Windows Defender scheduled scans ({string.Join(", ", disabled)}). They are enabled again on restore.");
+        }
+    }
+
+    private void BoostRunningGames(BoostOptions boost, IReadOnlyCollection<string> monitoredGames)
+    {
+        if (!boost.BoostGameProcess || _tweaker == null)
+        {
+            return;
+        }
+
+        foreach (var game in RunningGames(monitoredGames))
+        {
+            try
+            {
+                if (_tweaker.TryBoostGame(game.Pid, out var error))
+                {
+                    LogSuccess($"Game boost: {game.Name} set to High priority with no power throttling.");
+                }
+                else if (error != null)
+                {
+                    LogWarning($"Game boost could not be fully applied to {game.Name}: {error}");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"Game boost failed for {game.Name}: {ex.Message}");
+            }
+        }
+    }
+
+    private void ApplyMouseTweaks(BoostOptions boost)
+    {
+        if (!boost.MouseTweaks || _system == null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_system.TryDisableMouseAcceleration(out var previous, out var error))
+            {
+                Update(s =>
+                {
+                    s.MouseTweaksApplied = true;
+                    s.PreviousMouseThreshold1 = previous.Threshold1;
+                    s.PreviousMouseThreshold2 = previous.Threshold2;
+                    s.PreviousMouseAcceleration = previous.Acceleration;
+                });
+                LogSuccess("Mouse acceleration turned off for Game Mode.");
+            }
+            else if (!string.IsNullOrEmpty(error))
+            {
+                LogWarning($"Mouse acceleration was not changed: {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"Mouse acceleration was not changed: {ex.Message}");
+        }
+    }
+
+    private void RaiseTimerResolution(BoostOptions boost)
+    {
+        if (!boost.BoostGameProcess || _system == null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_system.TryRaiseTimerResolution(out var error))
+            {
+                Update(s => s.TimerResolutionRaised = true);
+                LogInfo("System timer raised to 0.5 ms for smoother frame pacing.");
+            }
+            else if (!string.IsNullOrEmpty(error))
+            {
+                LogWarning($"Timer resolution was not raised: {error}");
+            }
+        }
+        catch (Exception ex)
+        {
+            LogWarning($"Timer resolution was not raised: {ex.Message}");
+        }
+    }
+
+    private void ApplyGameGraphics(BoostOptions boost, IReadOnlyCollection<string> monitoredGames)
+    {
+        if (!boost.ApplyGameGraphics || _registry == null || _tweaker == null)
+        {
+            return;
+        }
+
+        foreach (var game in RunningGames(monitoredGames))
+        {
+            var path = _tweaker.TryGetExecutablePath(game.Pid);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                LogInfo($"Graphics tweaks skipped for {game.Name}: its file path could not be read.");
+                continue;
+            }
+
+            IReadOnlyList<RegistryChange> changes;
+            try
+            {
+                changes = _registry.PlanGameGraphics(path, highPerformanceGpu: true, disableFullscreenOptimizations: true);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"Graphics tweaks failed for {game.Name}: {ex.Message}");
+                continue;
+            }
+
+            if (changes.Count == 0)
+            {
+                LogInfo($"Graphics settings for {game.Name} were already set.");
+                continue;
+            }
+
+            var applied = 0;
+            foreach (var change in changes)
+            {
+                Update(s =>
+                {
+                    if (!s.RegistryChanges.Contains(change))
+                    {
+                        s.RegistryChanges.Add(change);
+                    }
+                });
+                try
+                {
+                    if (_registry.TryApply(change, out var error))
+                    {
+                        applied++;
+                    }
+                    else
+                    {
+                        RemoveRegistryChange(change);
+                        LogWarning($"Could not change a graphics setting for {game.Name}: {error ?? "access denied"}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    RemoveRegistryChange(change);
+                    LogWarning($"Could not change a graphics setting for {game.Name}: {ex.Message}");
+                }
+            }
+
+            if (applied > 0)
+            {
+                LogSuccess($"Game graphics for {game.Name}: high-performance GPU and fullscreen optimizations off. Both are restored on Restore.");
+            }
+        }
+    }
+
+    private void RemoveRegistryChange(RegistryChange change)
+    {
+        Update(s => s.RegistryChanges.Remove(change));
+    }
+
+    private void ApplyNetworkPriority(BoostOptions boost, IReadOnlyCollection<string> monitoredGames)
+    {
+        if (!boost.NetworkPriority || _qos == null)
+        {
+            return;
+        }
+
+        foreach (var game in RunningGames(monitoredGames))
+        {
+            var name = game.Name;
+            if (GetState().QosPolicies.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Update(s =>
+            {
+                if (!s.QosPolicies.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    s.QosPolicies.Add(name);
+                }
+            });
+            try
+            {
+                if (_qos.TryAdd(name, out var error))
+                {
+                    LogSuccess($"Network priority (DSCP 46) applied to {name}. It is removed on restore.");
+                }
+                else
+                {
+                    RemoveQos(name);
+                    LogWarning($"Network priority was not set for {name}: {error ?? "the command failed"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                RemoveQos(name);
+                LogWarning($"Network priority was not set for {name}: {ex.Message}");
+            }
+        }
+    }
+
+    private void RemoveQos(string name)
+    {
+        Update(s => s.QosPolicies.RemoveAll(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private void LowerAppPriorities(
+        BoostOptions boost,
+        IReadOnlyCollection<string> userWhitelist,
+        IReadOnlyCollection<string> monitoredGames,
+        IReadOnlyCollection<string> suspendedNames)
+    {
+        if (boost.LowerPriorityApps.Count == 0 || _tweaker == null)
+        {
+            return;
+        }
+
+        var protection = WhitelistPolicy.CreateContext(userWhitelist, monitoredGames);
+        var running = RunningProcesses();
+        foreach (var app in SettingsStore.NormalizeList(boost.LowerPriorityApps))
+        {
+            if (protection.IsProtected(app) || suspendedNames.Contains(app, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var matches = running.Where(p => string.Equals(p.Name, app, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count == 0)
+            {
+                continue;
+            }
+
+            var any = false;
+            string? lastError = null;
+            foreach (var process in matches)
+            {
+                try
+                {
+                    if (_tweaker.TrySetPriority(process.Pid, System.Diagnostics.ProcessPriorityClass.BelowNormal, out var error))
+                    {
+                        any = true;
+                    }
+                    else
+                    {
+                        lastError ??= error;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lastError ??= ex.Message;
+                }
+            }
+
+            if (any)
+            {
+                Update(s =>
+                {
+                    if (!s.LoweredPriorityApps.Contains(app, StringComparer.OrdinalIgnoreCase))
+                    {
+                        s.LoweredPriorityApps.Add(app);
+                    }
+                });
+                LogSuccess($"Lowered priority: {app} (the game gets CPU first).");
+            }
+            else if (lastError != null)
+            {
+                LogWarning($"Could not lower priority for {app}: {lastError}");
+            }
+        }
+    }
+
+    private void ResumeSuspendedProcesses(ref int failed)
+    {
+        var state = GetState();
+        foreach (var item in state.SuspendedProcesses.ToList())
+        {
+            try
+            {
+                if (_tweaker == null || _tweaker.TryResume(item.Pid, out var error))
+                {
+                    RemoveSuspended(item.Pid);
+                    LogInfo($"Resumed {item.Name}.");
+                }
+                else
+                {
+                    failed++;
+                    LogError($"Could not resume {item.Name} (process {item.Pid}): {error ?? "access denied"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                LogError($"Could not resume {item.Name}: {ex.Message}");
+            }
+        }
+    }
+
+    private void RestoreLoweredPriorities(ref int failed)
+    {
+        var state = GetState();
+        foreach (var app in state.LoweredPriorityApps.ToList())
+        {
+            if (_tweaker == null)
+            {
+                RemoveLowered(app);
+                continue;
+            }
+
+            var matches = RunningProcesses().Where(p => string.Equals(p.Name, app, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count == 0)
+            {
+                RemoveLowered(app);
+                continue;
+            }
+
+            var all = true;
+            string? lastError = null;
+            foreach (var process in matches)
+            {
+                try
+                {
+                    if (!_tweaker.TrySetPriority(process.Pid, System.Diagnostics.ProcessPriorityClass.Normal, out var error))
+                    {
+                        all = false;
+                        lastError ??= error;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    all = false;
+                    lastError ??= ex.Message;
+                }
+            }
+
+            if (all)
+            {
+                RemoveLowered(app);
+                LogInfo($"Normal priority restored for {app}.");
+            }
+            else
+            {
+                failed++;
+                LogError($"Could not restore priority for {app}: {lastError ?? "access denied"}");
+            }
+        }
+    }
+
+    private void RemoveLowered(string app)
+    {
+        Update(s => s.LoweredPriorityApps.RemoveAll(a => string.Equals(a, app, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private void ResumeDefenderTasks(ref int failed)
+    {
+        var state = GetState();
+        foreach (var task in state.DefenderTasksPaused.ToList())
+        {
+            if (_system == null)
+            {
+                RemoveDefenderTask(task);
+                continue;
+            }
+
+            try
+            {
+                if (_system.TryEnableDefenderTask(task, out var error))
+                {
+                    RemoveDefenderTask(task);
+                    LogSuccess($"Windows Defender scan task enabled again: {task}.");
+                }
+                else
+                {
+                    failed++;
+                    LogError($"Could not enable Windows Defender task '{task}': {error ?? "unknown error"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                LogError($"Could not enable Windows Defender task '{task}': {ex.Message}");
+            }
+        }
+    }
+
+    private void RemoveDefenderTask(string task)
+    {
+        Update(s => s.DefenderTasksPaused.RemoveAll(t => string.Equals(t, task, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private void RestoreMouseTweaks(ref int failed)
+    {
+        var state = GetState();
+        if (!state.MouseTweaksApplied)
+        {
+            return;
+        }
+
+        if (_system == null)
+        {
+            Update(s =>
+            {
+                s.MouseTweaksApplied = false;
+                s.PreviousMouseThreshold1 = null;
+                s.PreviousMouseThreshold2 = null;
+                s.PreviousMouseAcceleration = null;
+            });
+            return;
+        }
+
+        try
+        {
+            var previous = new MouseSettings(state.PreviousMouseThreshold1 ?? 0, state.PreviousMouseThreshold2 ?? 0, state.PreviousMouseAcceleration ?? 0);
+            if (_system.TryRestoreMouseAcceleration(previous, out var error))
+            {
+                Update(s =>
+                {
+                    s.MouseTweaksApplied = false;
+                    s.PreviousMouseThreshold1 = null;
+                    s.PreviousMouseThreshold2 = null;
+                    s.PreviousMouseAcceleration = null;
+                });
+                LogInfo("Mouse acceleration restored.");
+            }
+            else
+            {
+                failed++;
+                LogError($"Could not restore mouse acceleration: {error ?? "unknown error"}");
+            }
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            LogError($"Could not restore mouse acceleration: {ex.Message}");
+        }
+    }
+
+    private void RestoreTimerResolution(ref int failed)
+    {
+        var state = GetState();
+        if (!state.TimerResolutionRaised)
+        {
+            return;
+        }
+
+        if (_system == null)
+        {
+            Update(s => s.TimerResolutionRaised = false);
+            return;
+        }
+
+        try
+        {
+            if (_system.TryRestoreTimerResolution(out var error))
+            {
+                Update(s => s.TimerResolutionRaised = false);
+                LogInfo("System timer resolution restored.");
+            }
+            else
+            {
+                failed++;
+                LogError($"Could not restore timer resolution: {error ?? "unknown error"}");
+            }
+        }
+        catch (Exception ex)
+        {
+            failed++;
+            LogError($"Could not restore timer resolution: {ex.Message}");
+        }
+    }
+
+    private void RestoreRegistryChanges(ref int failed)
+    {
+        var state = GetState();
+        if (state.RegistryChanges.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var change in state.RegistryChanges.ToList())
+        {
+            if (_registry == null)
+            {
+                RemoveRegistryChange(change);
+                continue;
+            }
+
+            try
+            {
+                if (_registry.TryRestore(change, out var error))
+                {
+                    RemoveRegistryChange(change);
+                }
+                else
+                {
+                    failed++;
+                    LogError($"Could not restore the game graphics setting '{change.ValueName}': {error ?? "access denied"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                LogError($"Could not restore the game graphics setting '{change.ValueName}': {ex.Message}");
+            }
+        }
+
+        if (GetState().RegistryChanges.Count == 0)
+        {
+            LogInfo("Game graphics settings were restored.");
+        }
+    }
+
+    private void RemoveQosPolicies(ref int failed)
+    {
+        var state = GetState();
+        foreach (var name in state.QosPolicies.ToList())
+        {
+            if (_qos == null)
+            {
+                RemoveQos(name);
+                continue;
+            }
+
+            try
+            {
+                if (_qos.TryRemove(name, out var error))
+                {
+                    RemoveQos(name);
+                    LogInfo($"Network priority removed from {name}.");
+                }
+                else
+                {
+                    failed++;
+                    LogError($"Could not remove the network policy for {name}: {error ?? "unknown error"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                LogError($"Could not remove the network policy for {name}: {ex.Message}");
+            }
+        }
+    }
+
+    private void PauseTelemetryTasks(BoostOptions boost)
+    {
+        if (!boost.PauseTelemetryTasks || _system == null)
+        {
+            return;
+        }
+
+        var names = _system.TelemetryTaskNames.ToList();
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        // Record intent first, then keep only the tasks that were really disabled.
+        Update(s =>
+        {
+            foreach (var name in names)
+            {
+                if (!s.TelemetryTasksPaused.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    s.TelemetryTasksPaused.Add(name);
+                }
+            }
+        });
+
+        IReadOnlyList<string> disabled;
+        try
+        {
+            if (!_system.TryDisableTelemetryTasks(out disabled, out var error))
+            {
+                Update(s => s.TelemetryTasksPaused.RemoveAll(n => names.Contains(n, StringComparer.OrdinalIgnoreCase)));
+                if (!string.IsNullOrEmpty(error))
+                {
+                    LogWarning($"Windows tips and telemetry tasks were not paused: {error}");
+                }
+
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Update(s => s.TelemetryTasksPaused.RemoveAll(n => names.Contains(n, StringComparer.OrdinalIgnoreCase)));
+            LogWarning($"Windows tips and telemetry tasks were not paused: {ex.Message}");
+            return;
+        }
+
+        var changed = new HashSet<string>(disabled, StringComparer.OrdinalIgnoreCase);
+        Update(s => s.TelemetryTasksPaused.RemoveAll(n => !changed.Contains(n)));
+        if (disabled.Count > 0)
+        {
+            LogSuccess($"Paused {disabled.Count} Windows tips/telemetry task(s). They are enabled again on restore.");
+        }
+    }
+
+    private void ResumeTelemetryTasks(ref int failed)
+    {
+        var state = GetState();
+        foreach (var task in state.TelemetryTasksPaused.ToList())
+        {
+            if (_system == null)
+            {
+                RemoveTelemetryTask(task);
+                continue;
+            }
+
+            try
+            {
+                if (_system.TryEnableTelemetryTask(task, out var error))
+                {
+                    RemoveTelemetryTask(task);
+                    LogInfo($"Windows tips/telemetry task enabled again: {task}.");
+                }
+                else
+                {
+                    failed++;
+                    LogError($"Could not enable the Windows task '{task}': {error ?? "unknown error"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                LogError($"Could not enable the Windows task '{task}': {ex.Message}");
+            }
+        }
+    }
+
+    private void RemoveTelemetryTask(string task)
+    {
+        Update(s => s.TelemetryTasksPaused.RemoveAll(t => string.Equals(t, task, StringComparison.OrdinalIgnoreCase)));
     }
 
     private RestoreResult RestoreCore(bool emergency)
@@ -453,6 +1318,15 @@ public sealed class GameOptimizerEngine
             }
         }
 
+        ResumeSuspendedProcesses(ref failedServices);
+        RestoreLoweredPriorities(ref failedServices);
+        ResumeDefenderTasks(ref failedServices);
+        ResumeTelemetryTasks(ref failedServices);
+        RestoreMouseTweaks(ref failedServices);
+        RestoreTimerResolution(ref failedServices);
+        RestoreRegistryChanges(ref failedServices);
+        RemoveQosPolicies(ref failedServices);
+
         var planRestored = true;
         if (state.PreviousPowerPlanGuid is Guid previousId)
         {
@@ -496,7 +1370,7 @@ public sealed class GameOptimizerEngine
         });
 
         var final = GetState();
-        var itemsLeft = final.PausedServices.Count + (final.PreviousPowerPlanGuid.HasValue ? 1 : 0);
+        var itemsLeft = final.PendingItemCount;
         var fullyRestored = itemsLeft == 0;
         if (fullyRestored)
         {

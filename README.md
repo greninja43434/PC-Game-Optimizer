@@ -9,7 +9,7 @@ GitHub Actions compiles it into **one standalone file, `GameOptimizer.exe`**.
 There is no installer, no setup wizard and no .NET download for the user.
 
 - **Language:** C# (.NET 8, Windows Forms)
-- **Output:** single self-contained, compressed `GameOptimizer.exe` (about 66 MB)
+- **Output:** single self-contained, compressed `GameOptimizer.exe` (about 68 MB)
 - **Platform:** Windows 10 (64-bit) and Windows 11
 - **License:** MIT
 
@@ -25,12 +25,16 @@ There is no installer, no setup wizard and no .NET download for the user.
 | **Safe process manager** | Sortable live list of your processes with Name, RAM (MB), CPU (%), and protection status. Check or uncheck which apps Game Mode closes. Preferences are saved locally. |
 | **Protected whitelist** | Built-in, non-removable protection for Windows core processes, anti-cheat tools, GPU/audio drivers and Game Optimizer itself. An editable list protects Steam, Epic Games Launcher and Discord by default (you can uncheck them) and any process you add. Games in your game list are always protected. |
 | **Auto-Detect Game Mode** | Optional. Add your game `.exe` names; Game Mode starts when a game launches and Windows is restored when it closes. |
-| **Clear RAM** | Trims background process working sets with `EmptyWorkingSet` / `SetProcessWorkingSetSize` and shows free RAM before and after in MB. |
-| **Live stats header** | CPU %, RAM used / total in GB, and the active power plan, updated every 2 seconds. |
+| **Clear RAM** | Trims background process working sets with `EmptyWorkingSet` / `SetProcessWorkingSetSize`, clears the Windows standby memory list, and shows free RAM before and after in MB. |
+| **Auto RAM clean** | Optional (on by default). While a game from your list runs, background memory and the standby list are cleaned every 5 minutes. The game itself is never trimmed. |
+| **Boost tab** | Extra steps for FPS, input delay and stutters: game priority and 0.5 ms timer, power throttling off for games, mouse acceleration off, per-game GPU preference and fullscreen optimizations off, Defender scans and Windows tips/telemetry tasks paused, cloud sync paused, network priority (DSCP 46), lower priority apps, hidden helper apps, page file size, SSD or HDD check, GPU hardware scheduling switch, ping test. On by default; each step can be turned off. |
+| **Startup apps tab** | Lists apps that start with Windows (registry Run keys and Startup folders). Uncheck one to stop it from starting; Game Optimizer keeps a backup and turns it back on with one click. |
+| **FPS log and benchmark** | While Game Mode runs with a game from your list, frames are recorded and logged (average FPS, 1% low FPS, frame time) to `%APPDATA%\GameOptimizer\fps`. A 30 s off / 30 s on benchmark shows the difference. |
+| **Live stats header** | CPU %, GPU load, VRAM used / total, RAM used / total in GB, and the active power plan, updated every 2 seconds. |
 | **Dry run / preview** | Shows exactly which power plan change, services, apps and memory trim will happen before anything runs. |
 | **Activity log** | Collapsible timestamped log (for example `[14:02:11] Closed Google Chrome (1,240 MB freed).`) with a Clear button. |
 
-Game Optimizer uses standard, documented Windows APIs only. It does **not** touch the registry, does **not** disable services permanently, does **not** edit the hosts file or DNS, and does **not** break Windows Update.
+Game Optimizer uses standard Windows APIs only. With the default settings, Game Mode changes the power plan, stops the services listed below, closes the selected apps, and also runs the Boost steps that are on by default (cloud sync paused, Defender scans and Windows tips/telemetry tasks paused, game boost, mouse tweaks, game graphics, network priority, auto RAM clean). Every step is listed in the table below; every Boost step can be turned off on the Boost tab. All game settings are put back by **Restore Windows**. The GPU hardware scheduling switch and the page file button are separate user actions with their own undo. It never edits the hosts file or DNS, never disables services permanently and never breaks Windows Update.
 
 ---
 
@@ -54,7 +58,7 @@ To start a build by hand:
 A push to `main` (or a manual run on `main`) does three things:
 
 - uploads `GameOptimizer.exe` as a workflow artifact,
-- creates a GitHub Release named `Game Optimizer v1.0.0 (Build N)`,
+- creates a GitHub Release named `Game Optimizer v1.1.0 (Build N)`,
 - attaches `GameOptimizer.exe` to that release.
 
 ### Step 2 - Download `GameOptimizer.exe`
@@ -63,7 +67,7 @@ A push to `main` (or a manual run on `main`) does three things:
 
 1. Open the repository main page: `https://github.com/greninja43434/PC-Game-Optimizer`
 2. On the right side, click **Releases** (direct link: `https://github.com/greninja43434/PC-Game-Optimizer/releases`).
-3. Click the newest release, **Game Optimizer v1.0.0 (Build N)**.
+3. Click the newest release, **Game Optimizer v1.1.0 (Build N)**.
 4. Under **Assets**, click **`GameOptimizer.exe`**. The download starts immediately.
 
 **Option B - From the Actions run**
@@ -104,7 +108,18 @@ Tip: click **Show log** at the bottom to see every action with a timestamp. Clic
 | **Power plan** | Switches to **Ultimate Performance** if it exists, otherwise **High Performance**, otherwise keeps your current plan and logs a warning. | Switches back to the plan that was active before. If you deleted that plan in the meantime, the current plan is kept and a warning is logged. |
 | **Background services** | Stops running services from this fixed, conservative list: `SysMain` (Superfetch), `WSearch` (Windows Search), `wuauserv` (Windows Update), `BITS`, `DoSvc` (Delivery Optimization), `MapsBroker`, `DiagTrack`, `dmwappushservice`. | Starts each service that Game Mode stopped. Start types are never changed, so Windows Update and search work normally again. |
 | **Selected apps** | Closes apps you checked in the Processes tab. Apps with a window get a normal close request first; anything still running is terminated. Protected processes are skipped. | Not restored. Apps you closed must be opened again by you. Unsaved work in force-closed apps can be lost. |
-| **Memory** | Trims working sets of background processes (Windows core, anti-cheat, GPU/audio drivers, Game Optimizer itself and games in your game list are skipped). | Nothing to restore. Trimmed memory is paged back in by Windows when needed. |
+| **Memory** | Trims working sets of background processes (Windows core, anti-cheat, GPU/audio drivers, Game Optimizer itself and games in your game list are skipped) and clears the standby memory list. | Nothing to restore. Trimmed memory is paged back in by Windows when needed. |
+| **Cloud sync** | When **Pause cloud sync** is on, OneDrive, Dropbox, Google Drive and iCloud processes are suspended (paused), not closed, so they stop uploading. | The same processes are resumed. |
+| **Defender scheduled scans** | When **Pause Defender scheduled scans** is on, the Defender scan tasks under `\Microsoft\Windows\Windows Defender` that are not already off are disabled, and only those are recorded. | The same tasks are enabled again. |
+| **Windows tips and telemetry tasks** | When **Pause Windows tips and telemetry tasks** is on, background tasks such as Compatibility Appraiser, ProgramDataUpdater, CEIP Consolidator and Feedback Siuf tasks that are not already off are disabled, and only those are recorded. | The same tasks are enabled again. |
+| **Game boost** | When **Boost running games** is on: running games from your list get High priority, Above Normal threads and no power throttling (EcoQoS off); the system timer is raised to 0.5 ms. | The system timer is released and restored. Game priority ends with the game process. |
+| **Mouse tweaks** | Windows mouse acceleration is turned off while Game Mode is active. | Your previous mouse thresholds and acceleration are restored. |
+| **Game graphics** | For a running game from your list, its `UserGpuPreferences` value is set to High performance and its `AppCompatFlags\Layers` value gets `DISABLEDXMAXIMIZEDWINDOWEDMODE` (fullscreen optimizations off). Previous values are saved first. | The previous registry values are written back, or removed if the game had none. |
+| **Network priority** | A QoS policy named `GameOptimizer-<game>.exe` marks the running game's traffic with DSCP 46 through the built-in `NetQos` cmdlets. | The policy is removed again. |
+| **Lower priority apps** | Apps on your list (browsers, torrent apps by default) get Below Normal priority so the game gets CPU first. Protected apps and games are skipped. | Normal priority is restored for the running apps. |
+| **Hidden helpers** | Updaters and crash reporters you checked on the Boost tab are closed along with the selected apps (for example Google Update and Microsoft Edge Update). | Not restored. |
+
+Every Boost step is optional and can be turned off on the Boost tab. A step that fails (for example access denied or a missing Windows feature) logs a warning, is removed from the restore list, and never stops the rest.
 
 ### Apps Game Mode closes by default
 
@@ -112,15 +127,19 @@ These are pre-checked so the first boost already removes common background tasks
 
 `OneDrive.exe`, `Teams.exe`, `ms-teams.exe`, `Skype.exe`, `Dropbox.exe`, `GoogleDriveFS.exe`, `AdobeARM.exe`, `jusched.exe`
 
-You can uncheck any of them in the Processes tab. Unchecked apps are saved in your settings and stay unchecked.
+Plus the hidden helpers checked by default on the Boost tab: `googleupdate.exe`, `googlecrashhandler.exe`, `googlecrashhandler64.exe`, `microsoftedgeupdate.exe`, `microsoftedgeupdatecore.exe`, `opera_autoupdate.exe`, `adobeupdateservice.exe`.
+
+With **Pause cloud sync** on (default), OneDrive, Dropbox and Google Drive are paused instead of closed, and resumed when Game Mode ends.
+
+You can uncheck any of them in the Processes tab or the Boost tab. Unchecked apps are saved in your settings and stay unchecked.
 
 ### What Game Optimizer never does
 
-- No registry edits of any kind.
+- No hidden or permanent changes. Game Mode registry writes are listed above and are put back by Restore. The GPU hardware scheduling switch is a separate action. A page file change stays until you click **Restore old page file** (the old value is kept in `pagefile-backup.json`).
 - No permanent disabling of services, scheduled tasks or Windows Update.
-- No "FPS boost" registry hacks, timer resolution hacks, hosts file edits, DNS changes or network throttling tweaks.
+- No hosts file edits, DNS changes, driver changes or overclocking.
 - No deletion of system files, caches or restore points.
-- No telemetry, no network calls, no accounts, no auto-updates. The app is fully offline.
+- No telemetry, no accounts, no auto-updates. The only network use is the ping test you start yourself (8 ICMP pings to `1.1.1.1`).
 
 ---
 
@@ -165,9 +184,46 @@ Now Game Optimizer checks for these `.exe` names every 2 seconds:
 
 ## RAM cleaner and live stats
 
-- **Stats header:** CPU usage, RAM used / total (GB) and the active power plan refresh every 2 seconds with a single background sample. The timer skips a beat when the previous one is still running or Game Mode is busy.
-- **Clear RAM:** opens background processes it is allowed to touch and calls `EmptyWorkingSet`. If that fails it tries `SetProcessWorkingSetSize`. It shows free physical RAM before and after in MB, both in the Memory Cleaner card and in the log.
+- **Stats header:** CPU usage, GPU load, VRAM used / total, RAM used / total (GB) and the active power plan refresh every 2 seconds with a single background sample. GPU numbers come from the standard Windows GPU performance counters; when a PC or driver has no such counters, the card shows a dash. GPU temperature is not shown because Windows has no standard GPU temperature counter. The timer skips a beat when the previous one is still running or Game Mode is busy.
+- **Clear RAM:** opens background processes it is allowed to touch and calls `EmptyWorkingSet`. If that fails it tries `SetProcessWorkingSetSize`. Then it clears the Windows standby memory list (cached file data) with `NtSetSystemInformation`. It shows free physical RAM before and after in MB, both in the Memory Cleaner card and in the log.
+- **Auto RAM clean:** while a game from your Auto-Detect list runs, the same clean runs every 5 minutes and writes an info line to the log. Games, anti-cheat, Windows core processes and this app are never trimmed.
 - Trimming working sets makes Windows page out unused memory. It is safe and reversible: Windows pages the memory back in when an app needs it again.
+
+---
+
+## Boost tab
+
+Open the **Boost** tab for the extra performance steps. All game-related steps apply only while Game Mode is active and are put back by **Restore Windows** (or automatically when Auto-Detect closes the game).
+
+| Section | What it does |
+| --- | --- |
+| **Game boost** | High priority, Above Normal threads and power throttling off for running games from your list, plus a 0.5 ms system timer. |
+| **Mouse tweaks** | Turns Windows mouse acceleration off while Game Mode is active and restores it on Restore. |
+| **Game graphics** | Sets the High performance GPU preference and turns off fullscreen optimizations for each running game from your list. Tip shown in the app: pick **Fullscreen (exclusive)** in the game's own video settings for the lowest input delay. |
+| **Network priority** | Marks the running game's packets with DSCP 46 through a per-game QoS policy. Your router must respect DSCP for the full effect. |
+| **Pause cloud sync** | Suspends OneDrive, Dropbox, Google Drive and iCloud processes while playing and resumes them after. |
+| **Ping test** | Sends 8 pings to `1.1.1.1` and shows the average, minimum, maximum and loss. Run it with Game Mode off and on to compare. |
+| **Defender scheduled scans** | Disables the Windows Defender scheduled scan tasks while playing and enables the same tasks again on Restore. |
+| **Windows tips and telemetry tasks** | Disables Windows tips and telemetry background tasks (Compatibility Appraiser, ProgramDataUpdater, CEIP Consolidator, UsbCeip, Feedback Siuf) while playing and enables the same tasks again on Restore. |
+| **Lower priority apps** | Apps on your list get Below Normal priority while Game Mode is active. Add or remove apps with one click. |
+| **Hidden helpers** | Pick updaters and crash reporters that Game Mode should close. |
+| **GPU hardware scheduling** | Shows if Hardware-Accelerated GPU Scheduling is on. One button turns it on or off; a restart is needed. This Windows setting is separate from Game Mode. |
+| **Page file** | Shows the current page file entries and can set the page file on a chosen fixed drive to 8, 16, 24 or 32 GB (initial and maximum size). It takes effect after a restart. The change is not part of Game Mode: it stays until you click **Restore old page file**, which puts the first saved value back. The undo record is kept in `pagefile-backup.json`. |
+| **Game drives** | Checks which drive each running game is on. Game Mode warns in the log at start when a game sits on a hard disk (HDD); the **Check game drives** button runs the check on demand. |
+| **FPS log and benchmark** | See below. |
+
+### FPS log and benchmark
+
+- When Game Mode starts (manual or Auto-Detect) and a game from your list is running, Game Optimizer records frame presents from the standard Windows graphics ETW providers (`Microsoft-Windows-DXGI` and `Microsoft-Windows-D3D9`). No game files or overlays are touched.
+- When Game Mode ends, a summary is written to the log and a CSV file is saved to `%APPDATA%\GameOptimizer\fps\fps-<game>-<date>-<time>.csv` with average FPS, 1% low FPS, average frame time and one row per second. The 1% low number is the best sign of stutters.
+- **Benchmark:** with your game running, click **Run 30 s + 30 s benchmark**. Game Optimizer measures 30 seconds with Game Mode off, starts Game Mode, measures 30 seconds more, restores Windows and shows the difference in average FPS and 1% low FPS. Keep the game in focus during both halves.
+- ETW capture needs administrator rights, which the app already requests. If no frames arrive (for example the game is paused in the background), the log says so.
+
+---
+
+## Startup apps
+
+Open the **Startup** tab to see apps that start with Windows: registry Run keys (current user and all users) and the Startup folders. Uncheck an app to stop it from starting. Game Optimizer saves what it removed in `startup-backup.json` (files are moved to `%APPDATA%\GameOptimizer\startup-backup`) so **Turn back on** puts it back exactly where it was.
 
 ---
 
@@ -177,15 +233,18 @@ Game Optimizer keeps everything inside `%APPDATA%\GameOptimizer`:
 
 | File | Purpose |
 | --- | --- |
-| `settings.json` | Your checked apps, whitelist, auto-detect list, toggle states and dry-run choice. |
-| `state.json` | Backup of the active Game Mode session: previous power plan, applied plan, paused services, start time and whether Auto-Detect started it. |
+| `settings.json` | Your checked apps, whitelist, auto-detect list, Boost choices, toggle states and dry-run choice. |
+| `state.json` | Backup of the active Game Mode session: previous power plan, applied plan, paused services, suspended apps, lowered priority apps, paused Defender and Windows tips/telemetry tasks, game graphics registry values, QoS policies, mouse and timer settings, start time and whether Auto-Detect started it. |
+| `pagefile-backup.json` | The old page file value, so **Restore old page file** can undo a page file change. Kept until you use that button. |
 | `state.json.corrupt` | Only created when `state.json` could not be read. The broken file is kept for you. |
+| `startup-backup.json` and `startup-backup\\` | Apps you turned off on the Startup tab, so they can be turned back on. |
+| `fps\\fps-*.csv` | FPS logs (average FPS, 1% low FPS, frame time, one row per second). |
 
 **Normal exit:** closing Game Optimizer while Game Mode is active restores the power plan and starts paused services first, then closes.
 
 **Unexpected exit (crash, Task Manager, power loss):** the backup is already on disk because Game Optimizer writes each change to `state.json` *before* it makes that change. On the next launch a banner appears: *"Recovery: Game Mode from an earlier run is still active."* Click **Restore now** (or **RESTORE WINDOWS**) to finish the restore.
 
-**Partial restore failure:** if a service refuses to start or the power plan cannot be switched, the item stays in `state.json`, the banner shows what is left, and **Restore** retries it. Nothing is silently dropped.
+**Partial restore failure:** if any restore step fails (a service, the power plan, a paused app, a lowered priority, a Defender or Windows task, a graphics value, a network policy, mouse or timer), the item stays in `state.json`, the banner lists what is left, and **Restore** retries it. Nothing is silently dropped.
 
 **Starting again with an unfinished restore:** if a restore could not finish, clicking **START GAME MODE** first tries to finish it. If it still fails, Game Mode does not start, the error is logged and the backup is kept for another retry. An unfinished restore is never overwritten by a new session.
 

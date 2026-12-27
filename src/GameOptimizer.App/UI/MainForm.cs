@@ -11,6 +11,19 @@ internal sealed partial class MainForm : Form
     private readonly AppSettings _settings;
     private readonly GameOptimizerEngine _engine;
     private readonly WindowsPowerPlanService _power;
+    private readonly WindowsPageFileService _pageFile;
+    private readonly WindowsRegistryTweaker _registry;
+    private readonly WindowsSystemTweaker _systemTweaker;
+    private readonly WindowsQosPolicyService _qos;
+    private readonly IPingService _pingService;
+    private readonly IStorageAdvisor _storage;
+    private readonly IStartupManager _startup;
+    private readonly PageFileUndoStore _pageFileUndoStore;
+    private PageFileUndo? _pageFileUndo;
+    private IFpsCapture? _fpsCapture;
+    private DateTime _lastAutoClean = DateTime.MinValue;
+    private bool _autoCleaning;
+    private bool _benchmarking;
     private readonly WindowsSystemSampler _sampler = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
     private readonly List<LogEntry> _logEntries = new();
@@ -43,6 +56,14 @@ internal sealed partial class MainForm : Form
         _settings = _settingsStore.Load(out _settingsWarning);
         var initialState = _stateStore.Load(out _stateWarning);
         _power = new WindowsPowerPlanService();
+        _pageFile = new WindowsPageFileService();
+        _registry = new WindowsRegistryTweaker();
+        _systemTweaker = new WindowsSystemTweaker();
+        _qos = new WindowsQosPolicyService();
+        _pingService = new NetworkPingService();
+        _storage = new WindowsStorageAdvisor();
+        _startup = new WindowsStartupManager(AppPaths.Folder);
+        _pageFileUndoStore = new PageFileUndoStore(Path.Combine(AppPaths.Folder, "pagefile-backup.json"));
         _engine = new GameOptimizerEngine(
             _power,
             new WindowsServiceManager(),
@@ -50,12 +71,18 @@ internal sealed partial class MainForm : Form
             new WindowsMemoryCleaner(),
             new WindowsProcessCatalog(),
             _stateStore,
-            initialState);
+            initialState,
+            new WindowsStandbyListCleaner(),
+            new WindowsProcessTweaker(),
+            _systemTweaker,
+            _registry,
+            _qos);
         _engine.Log += entry => SafeLog(entry.Level, entry.Message);
         _recoveryNeeded = _engine.HasPendingRestore;
 
         _syncingUi = true;
         BuildUi();
+        BindBoostChecks();
         RefreshSettingsUi();
         _syncingUi = false;
 
@@ -127,6 +154,7 @@ internal sealed partial class MainForm : Form
             UpdateRamResultLabel();
             UpdateModeUi();
             SelectTab(0, focusGrid: false);
+            RefreshStartup();
             await RefreshLiveAsync();
             if (_closing || IsDisposed)
             {
@@ -194,6 +222,7 @@ internal sealed partial class MainForm : Form
             UpdateStats(snapshot);
             RebuildProcessRows();
             await CheckAutoDetectAsync(snapshot);
+            await MaybeAutoCleanAsync(snapshot);
         }
         catch (Exception ex)
         {
@@ -215,6 +244,10 @@ internal sealed partial class MainForm : Form
     private void UpdateStats(LiveSnapshot snapshot)
     {
         _cpuCard.SetValue($"{snapshot.CpuPercent:0}%");
+        _gpuCard.SetValue(snapshot.GpuPercent >= 0 ? $"{snapshot.GpuPercent:0}%" : "\u2014");
+        _vramCard.SetValue(snapshot.VramTotalMb > 0
+            ? $"{snapshot.VramUsedMb / 1024.0:0.0} / {snapshot.VramTotalMb / 1024.0:0.0} GB"
+            : "\u2014");
         if (snapshot.TotalMemoryMb > 0)
         {
             _memCard.SetValue($"{snapshot.UsedMemoryMb / 1024.0:0.0} / {snapshot.TotalMemoryMb / 1024.0:0.0} GB");
@@ -244,7 +277,8 @@ internal sealed partial class MainForm : Form
         foreach (var process in _lastSnapshot.Processes)
         {
             var info = _protection.Evaluate(process.Name);
-            var willClose = !info.IsProtected && _settings.CloseApps.Contains(process.Name, StringComparer.OrdinalIgnoreCase);
+            var isHelper = _settings.CloseHelpers.Contains(process.Name, StringComparer.OrdinalIgnoreCase);
+            var willClose = !info.IsProtected && (_settings.CloseApps.Contains(process.Name, StringComparer.OrdinalIgnoreCase) || isHelper);
             _allProcessRows.Add(new ProcessRow
             {
                 Pid = process.Pid,
@@ -311,6 +345,15 @@ internal sealed partial class MainForm : Form
             {
                 panel.BringToFront();
             }
+        }
+
+        if (_selectedTab == 2)
+        {
+            LayoutBoostTab();
+        }
+        else if (_selectedTab == 3)
+        {
+            LayoutStartupTab();
         }
 
         if (focusGrid && _selectedTab == 0 && _processGrid.CanFocus)
@@ -454,6 +497,15 @@ internal sealed partial class MainForm : Form
         }
 
         _timer.Stop();
+
+        try
+        {
+            StopFpsLogging(save: true);
+        }
+        catch
+        {
+            // FPS logging never blocks exit.
+        }
 
         if (_engine.HasPendingRestore)
         {

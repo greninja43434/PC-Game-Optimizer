@@ -13,6 +13,24 @@ internal sealed partial class MainForm
         _autoToggle.Checked = _settings.AutoDetectEnabled;
         RebuildGameList();
         RebuildWhitelistList();
+        RefreshBoostUi();
+    }
+
+    private BoostOptions BuildBoostOptions()
+    {
+        return new BoostOptions
+        {
+            HelperApps = _settings.CloseHelpers.ToList(),
+            PauseCloudSync = _settings.PauseCloudSync,
+            CloudSyncApps = CloudSyncCatalog.Apps,
+            LowerPriorityApps = _settings.LowerPriorityApps.ToList(),
+            BoostGameProcess = _settings.BoostGameProcess,
+            MouseTweaks = _settings.MouseTweaks,
+            PauseDefenderScans = _settings.PauseDefenderScans,
+            PauseTelemetryTasks = _settings.PauseTelemetryTasks,
+            ApplyGameGraphics = _settings.ApplyGameGraphics,
+            NetworkPriority = _settings.NetworkPriority,
+        };
     }
 
     private void SaveSettings()
@@ -76,6 +94,11 @@ internal sealed partial class MainForm
                 state.ActivatedAt.HasValue ? $"Active since {state.ActivatedAt.Value.ToLocalTime():HH:mm}" : "Active",
                 state.PausedServices.Count == 1 ? "1 service paused" : $"{state.PausedServices.Count} services paused",
             };
+            if (state.SuspendedProcesses.Count > 0)
+            {
+                parts.Add("cloud sync paused");
+            }
+
             if (state.AutoStarted && !string.IsNullOrEmpty(state.AutoStartedBy))
             {
                 parts.Add($"started by {state.AutoStartedBy}");
@@ -100,6 +123,62 @@ internal sealed partial class MainForm
         UpdateRecoveryBanner();
     }
 
+    private static List<string> PendingRestoreBits(StateBackup state)
+    {
+        var bits = new List<string>();
+        if (state.PausedServices.Count > 0)
+        {
+            bits.Add(state.PausedServices.Count == 1 ? "1 service still paused" : $"{state.PausedServices.Count} services still paused");
+        }
+
+        if (state.PreviousPowerPlanGuid.HasValue)
+        {
+            bits.Add("power plan not restored");
+        }
+
+        if (state.SuspendedProcesses.Count > 0)
+        {
+            bits.Add(state.SuspendedProcesses.Count == 1 ? "1 paused app not resumed" : $"{state.SuspendedProcesses.Count} paused apps not resumed");
+        }
+
+        if (state.LoweredPriorityApps.Count > 0)
+        {
+            bits.Add(state.LoweredPriorityApps.Count == 1 ? "1 app priority not restored" : $"{state.LoweredPriorityApps.Count} app priorities not restored");
+        }
+
+        if (state.DefenderTasksPaused.Count > 0)
+        {
+            bits.Add(state.DefenderTasksPaused.Count == 1 ? "1 Defender task not enabled" : $"{state.DefenderTasksPaused.Count} Defender tasks not enabled");
+        }
+
+        if (state.TelemetryTasksPaused.Count > 0)
+        {
+            bits.Add(state.TelemetryTasksPaused.Count == 1 ? "1 Windows task not enabled" : $"{state.TelemetryTasksPaused.Count} Windows tasks not enabled");
+        }
+
+        if (state.RegistryChanges.Count > 0)
+        {
+            bits.Add(state.RegistryChanges.Count == 1 ? "1 game graphics setting not restored" : $"{state.RegistryChanges.Count} game graphics settings not restored");
+        }
+
+        if (state.QosPolicies.Count > 0)
+        {
+            bits.Add(state.QosPolicies.Count == 1 ? "1 network policy not removed" : $"{state.QosPolicies.Count} network policies not removed");
+        }
+
+        if (state.MouseTweaksApplied)
+        {
+            bits.Add("mouse acceleration not restored");
+        }
+
+        if (state.TimerResolutionRaised)
+        {
+            bits.Add("timer resolution not restored");
+        }
+
+        return bits;
+    }
+
     private void UpdateRecoveryBanner()
     {
         if (_recoveryBanner == null)
@@ -111,34 +190,21 @@ internal sealed partial class MainForm
         if (show)
         {
             var state = _engine.GetState();
+            var bits = PendingRestoreBits(state);
             string message;
             if (state.IsActive)
             {
                 message = "Recovery: Game Mode from an earlier run is still active.";
-                if (state.PausedServices.Count > 0)
+                if (bits.Count > 0)
                 {
-                    message += $" {state.PausedServices.Count} service(s) are paused.";
-                }
-
-                if (state.PreviousPowerPlanGuid.HasValue)
-                {
-                    message += " The power plan was changed.";
+                    message += " Left to restore: " + string.Join(", ", bits) + ".";
                 }
             }
             else
             {
-                var bits = new List<string>();
-                if (state.PausedServices.Count > 0)
-                {
-                    bits.Add($"{state.PausedServices.Count} service(s) still paused");
-                }
-
-                if (state.PreviousPowerPlanGuid.HasValue)
-                {
-                    bits.Add("power plan not restored");
-                }
-
-                message = "The last restore did not finish: " + string.Join(", ", bits) + ".";
+                message = bits.Count > 0
+                    ? "The last restore did not finish: " + string.Join(", ", bits) + "."
+                    : "The last restore did not finish.";
             }
 
             _bannerLabel.Text = message + " Click Restore now to fix it.";
@@ -204,7 +270,7 @@ internal sealed partial class MainForm
         PreviewPlan? plan = null;
         try
         {
-            var closeApps = _settings.CloseApps.ToList();
+            var closeApps = _settings.CloseApps.Concat(_settings.CloseHelpers).ToList();
             var whitelist = EnabledWhitelist();
             var games = _settings.MonitoredGames.ToList();
             plan = await Task.Run(() => _engine.BuildPreview(closeApps, whitelist, games));
@@ -248,11 +314,12 @@ internal sealed partial class MainForm
         var closeApps = _settings.CloseApps.ToList();
         var whitelist = EnabledWhitelist();
         var games = _settings.MonitoredGames.ToList();
+        var boost = BuildBoostOptions();
 
         ActivationResult? result = null;
         try
         {
-            result = await Task.Run(() => _engine.Activate(closeApps, whitelist, games, autoStarted, autoGame));
+            result = await Task.Run(() => _engine.Activate(closeApps, whitelist, games, autoStarted, autoGame, boost));
         }
         catch (Exception ex)
         {
@@ -264,6 +331,9 @@ internal sealed partial class MainForm
         {
             _ramResultText = Theme.FormatMemoryResult(result.RamTrim);
             _ramResultPositive = result.RamTrim.FreedMb > 0;
+            _lastAutoClean = DateTime.UtcNow;
+            StartFpsLogging();
+            _ = WarnOnSlowGameDrivesAsync();
         }
 
         SetBusy(false);
@@ -292,6 +362,7 @@ internal sealed partial class MainForm
 
         SetBusy(true, "Restoring Windows...");
         SafeLog(LogLevel.Info, manual ? "Restoring Windows..." : "Game closed. Restoring Windows...");
+        StopFpsLogging(save: true);
         try
         {
             await Task.Run(() => _engine.Restore(emergency: false));
@@ -384,7 +455,7 @@ internal sealed partial class MainForm
             state.AutoStarted,
             detected,
             _autoSuppressedGames,
-            _busy,
+            _busy || _benchmarking,
             out var triggerGame);
 
         if (action == AutoDetectAction.Activate)

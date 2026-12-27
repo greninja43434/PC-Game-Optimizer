@@ -10,6 +10,11 @@ public sealed class LiveSnapshot
     public long TotalMemoryMb { get; init; }
     public long UsedMemoryMb { get; init; }
     public long FreeMemoryMb { get; init; }
+
+    /// <summary>GPU load in percent, or -1 when no GPU counters are available.</summary>
+    public double GpuPercent { get; init; } = -1;
+    public long VramUsedMb { get; init; }
+    public long VramTotalMb { get; init; }
     public IReadOnlyList<ProcessSnapshot> Processes { get; init; } = Array.Empty<ProcessSnapshot>();
     public IReadOnlySet<string> AllProcessNames { get; init; } = new HashSet<string>();
 }
@@ -23,6 +28,7 @@ public sealed class WindowsSystemSampler
 {
     private readonly int _cores = Math.Max(1, Environment.ProcessorCount);
     private readonly Dictionary<int, (double CpuSeconds, string Name)> _previousProcessCpu = new();
+    private readonly WindowsGpuSampler _gpu = new();
 
     private ulong _previousIdle;
     private ulong _previousKernel;
@@ -153,12 +159,17 @@ public sealed class WindowsSystemSampler
             _previousProcessCpu[pair.Key] = pair.Value;
         }
 
+        _gpu.Sample(out var gpuPercent, out var vramUsedMb, out var vramTotalMb);
+
         return new LiveSnapshot
         {
             CpuPercent = systemCpu,
             TotalMemoryMb = memory.TotalMb,
             UsedMemoryMb = memory.UsedMb,
             FreeMemoryMb = memory.FreeMb,
+            GpuPercent = gpuPercent,
+            VramUsedMb = vramUsedMb,
+            VramTotalMb = vramTotalMb,
             Processes = rows,
             AllProcessNames = allNames,
         };

@@ -44,7 +44,7 @@ public sealed record CloseResult(
     bool Success,
     string? Message = null);
 
-public sealed record MemoryCleanResult(long BeforeFreeMb, long AfterFreeMb, long FreedMb, int ProcessesTrimmed);
+public sealed record MemoryCleanResult(long BeforeFreeMb, long AfterFreeMb, long FreedMb, int ProcessesTrimmed, long StandbyFreedMb = 0);
 
 /// <summary>Reads and changes the active power plan.</summary>
 public interface IPowerPlanService
