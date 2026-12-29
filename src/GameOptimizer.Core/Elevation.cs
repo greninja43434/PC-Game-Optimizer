@@ -242,6 +242,19 @@ public sealed class WindowsElevationTask
         return true;
     }
 
+    /// <summary>Returns the raw task XML that is registered for the start task. Never throws.</summary>
+    public bool TryQueryTaskXml(out string? taskXml, out string? error)
+    {
+        taskXml = null;
+        if (!TryRunSchtasks(ElevationPolicy.BuildQueryArguments(), out var output, out error))
+        {
+            return false;
+        }
+
+        taskXml = output;
+        return true;
+    }
+
     /// <summary>Creates or replaces the start task. Needs administrator rights. Never throws.</summary>
     public bool Register(string exePath, string arguments, out string? error)
     {

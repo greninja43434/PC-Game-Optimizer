@@ -403,7 +403,7 @@ internal sealed class AccentButton : Button
     {
         return Kind switch
         {
-            ButtonKind.Primary => (Theme.Accent, Theme.AccentHover, Theme.AccentPressed, Color.White, Color.Empty),
+            ButtonKind.Primary => (Theme.Accent, Theme.AccentHover, Theme.AccentPressed, Theme.AccentText, Color.Empty),
             ButtonKind.Success => (Theme.SuccessDark, Color.FromArgb(0x24, 0xA3, 0x78), Color.FromArgb(0x18, 0x7A, 0x57), Color.White, Color.Empty),
             ButtonKind.Neutral => (Color.FromArgb(0x2A, 0x32, 0x44), Color.FromArgb(0x35, 0x40, 0x5A), Color.FromArgb(0x23, 0x2A, 0x3A), Theme.Text, Color.FromArgb(0x3A, 0x45, 0x60)),
             ButtonKind.Secondary => (Theme.SurfaceAlt, Theme.SurfaceHover, Color.FromArgb(0x26, 0x2D, 0x3C), Theme.Text, Theme.Border),
@@ -1039,6 +1039,130 @@ internal sealed class InfoPill : Control
         var textRect = new Rectangle((int)(12 * scale), 0, Math.Max(0, Width - (int)(24 * scale)), Height);
         TextRenderer.DrawText(g, Text, Font, textRect, Enabled ? ForeColor : Theme.TextMuted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>Left sidebar menu item. The active item gets a soft green pill and green icon.</summary>
+internal sealed class SidebarButton : Control
+{
+    private bool _selected;
+    private bool _hover;
+    private readonly GlyphKind _icon;
+
+    public bool Selected
+    {
+        get => _selected;
+        set
+        {
+            if (_selected == value)
+            {
+                return;
+            }
+
+            _selected = value;
+            Invalidate();
+        }
+    }
+
+    public SidebarButton(string text, GlyphKind icon = GlyphKind.None)
+    {
+        Text = text;
+        _icon = icon;
+        Font = Theme.SemiBold;
+        Height = 36;
+        Cursor = Cursors.Hand;
+        TabStop = true;
+        AccessibleRole = AccessibleRole.PageTab;
+        SetStyle(
+            ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+            ControlStyles.Selectable,
+            true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? Theme.Sidebar);
+        if (Width <= 1 || Height <= 1)
+        {
+            return;
+        }
+
+        var scale = DeviceDpi / 96f;
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        if (_selected || _hover)
+        {
+            using var path = Theme.RoundedRect(rect, 8f * scale);
+            using var fill = new SolidBrush(_selected ? Theme.AccentSoft : Theme.SurfaceHover);
+            g.FillPath(fill, path);
+            if (_selected)
+            {
+                using var border = new Pen(Color.FromArgb(0x2A, 0x6E, 0x4F), 1f);
+                g.DrawPath(border, path);
+            }
+        }
+
+        var iconSize = (int)Math.Round(14 * scale);
+        var gap = (int)Math.Round(10 * scale);
+        var left = (int)Math.Round(12 * scale);
+        var iconColor = _selected ? Theme.Accent : (_hover ? Theme.Text : Theme.TextMuted);
+        if (_icon != GlyphKind.None)
+        {
+            Glyphs.Draw(g, _icon, new RectangleF(left, (Height - iconSize) / 2f, iconSize, iconSize), iconColor, 1.6f * scale);
+        }
+
+        var textX = left + iconSize + gap;
+        var textRect = new Rectangle(textX, 0, Math.Max(0, Width - textX - (int)(6 * scale)), Height);
+        var textColor = _selected || _hover ? Theme.Text : Theme.TextSecondary;
+        TextRenderer.DrawText(g, Text, Font, textRect, textColor,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+        if (Focused && ShowFocusCues)
+        {
+            using var focusPen = new Pen(Color.FromArgb(130, Theme.Accent), 1f) { DashStyle = DashStyle.Dot };
+            g.DrawRectangle(focusPen, 2f, 2f, Width - 5f, Height - 5f);
+        }
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hover = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left)
+        {
+            Focus();
+            OnClick(EventArgs.Empty);
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode is Keys.Space or Keys.Enter)
+        {
+            OnClick(EventArgs.Empty);
+            e.Handled = true;
+        }
+    }
+
+    protected override bool IsInputKey(Keys keyData)
+    {
+        return (keyData & Keys.KeyCode) is Keys.Space or Keys.Enter || base.IsInputKey(keyData);
     }
 }
 

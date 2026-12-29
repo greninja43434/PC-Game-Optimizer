@@ -12,6 +12,8 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(Folder, "settings.json");
     public static string StateFile => Path.Combine(Folder, "state.json");
+    public static string SessionsFile => Path.Combine(Folder, "sessions.json");
+    public static string SelfTestFile => Path.Combine(Folder, "self-test.txt");
 
     /// <summary>Asks a running copy of Game Optimizer to show its window (for example when it is hidden in the tray).</summary>
     public static bool RequestShow() => RequestShow(Folder);
@@ -161,6 +163,31 @@ public sealed class SettingsStore
         clean.ApplyGameGraphics = settings.ApplyGameGraphics;
         clean.NetworkPriority = settings.NetworkPriority;
         clean.RunInBackground = settings.RunInBackground;
+        clean.SkipHeavyOnBattery = settings.SkipHeavyOnBattery;
+        clean.ShowFpsOverlay = settings.ShowFpsOverlay;
+        clean.RestoreReminderMinutes = settings.RestoreReminderMinutes <= 0 ? 0 : Math.Clamp(settings.RestoreReminderMinutes, 5, 720);
+
+        // One profile per game. Entries for games not in the list, or set to Default, are dropped.
+        var seenProfiles = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var profile in settings.GameProfiles ?? new List<GameProfile>())
+        {
+            if (profile == null)
+            {
+                continue;
+            }
+
+            var game = ProcessNameRules.Normalize(profile.Game);
+            if (game == null || !seenProfiles.Add(game))
+            {
+                continue;
+            }
+
+            var choice = GameProfileRules.CleanProfile(profile.Profile);
+            if (choice != GameProfileRules.Default)
+            {
+                clean.GameProfiles.Add(new GameProfile { Game = game, Profile = choice });
+            }
+        }
 
         // Helpers are a fixed catalog. Unknown names are dropped.
         clean.CloseHelpers.AddRange(NormalizeList(settings.CloseHelpers).Where(HelperCatalog.IsKnown));

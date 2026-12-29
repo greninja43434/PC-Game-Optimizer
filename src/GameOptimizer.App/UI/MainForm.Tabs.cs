@@ -17,6 +17,10 @@ internal sealed partial class MainForm
     private InputHost _gameInput = null!;
     private AccentButton _addGameButton = null!;
     private AccentButton _removeGameButton = null!;
+    private AccentButton _findGamesButton = null!;
+    private ComboBox _gameProfileCombo = null!;
+    private Label _gameProfileLabel = null!;
+    private bool _syncingGameProfile;
 
     private RichTextBox _hardcodedView = null!;
     private CheckedListBox _whitelistList = null!;
@@ -180,7 +184,11 @@ internal sealed partial class MainForm
             HorizontalScrollbar = false,
             AccessibleName = "Monitored games",
         };
-        _gameList.SelectedIndexChanged += (_, _) => _removeGameButton.Enabled = _gameList.SelectedIndex >= 0;
+        _gameList.SelectedIndexChanged += (_, _) =>
+        {
+            _removeGameButton.Enabled = _gameList.SelectedIndex >= 0;
+            RefreshGameProfileUi();
+        };
         listHost.Controls.Add(_gameList);
         _gameListHint = new Label
         {
@@ -199,7 +207,7 @@ internal sealed partial class MainForm
         _gameInput = new InputHost("Game executable, e.g. cs2.exe")
         {
             Location = new Point(0, 0),
-            Size = new Size(280, 36),
+            Size = new Size(240, 36),
         };
         _gameInput.Box.KeyDown += (_, e) =>
         {
@@ -214,11 +222,22 @@ internal sealed partial class MainForm
         {
             Text = "Add game",
             Kind = ButtonKind.Primary,
-            Size = new Size(104, 36),
-            Location = new Point(290, 0),
+            Size = new Size(100, 36),
+            Location = new Point(248, 0),
         };
         _addGameButton.Click += (_, _) => AddGameFromInput();
         addRow.Controls.Add(_addGameButton);
+        _findGamesButton = new AccentButton
+        {
+            Text = "Find installed games",
+            Kind = ButtonKind.Secondary,
+            Icon = GlyphKind.Radar,
+            Size = new Size(170, 36),
+            Location = new Point(356, 0),
+            Font = Theme.SemiBoldSmall,
+        };
+        _findGamesButton.Click += async (_, _) => await FindInstalledGamesAsync();
+        addRow.Controls.Add(_findGamesButton);
         _removeGameButton = new AccentButton
         {
             Text = "Remove selected",
@@ -230,6 +249,36 @@ internal sealed partial class MainForm
         addRow.Controls.Add(_removeGameButton);
         addRow.Resize += (_, _) => _removeGameButton.Location = new Point(Math.Max(0, addRow.ClientSize.Width - _removeGameButton.Width), 0);
         tab.Controls.Add(addRow);
+
+        _gameProfileLabel = new Label
+        {
+            Text = "PROFILE FOR THE SELECTED GAME",
+            Font = Theme.Section,
+            ForeColor = Theme.TextMuted,
+            BackColor = Theme.Surface,
+            AutoSize = false,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        tab.Controls.Add(_gameProfileLabel);
+        _gameProfileCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Input,
+            ForeColor = Theme.Text,
+            Font = Theme.Base,
+            Enabled = false,
+            AccessibleName = "Profile for the selected game",
+        };
+        _gameProfileCombo.Items.AddRange(new object[]
+        {
+            "Use global settings",
+            "Competitive (max FPS)",
+            "Chill (keep Discord and browser)",
+        });
+        _gameProfileCombo.SelectedIndexChanged += OnGameProfileChanged;
+        tab.Controls.Add(_gameProfileCombo);
 
         var hint = new Label
         {
@@ -252,9 +301,13 @@ internal sealed partial class MainForm
             section.SetBounds(0, S(88), width, S(22));
             var hintHeight = S(26);
             var addHeight = S(36);
+            var profileHeight = S(34);
             hint.SetBounds(0, Math.Max(0, height - hintHeight), width, hintHeight);
             addRow.SetBounds(0, Math.Max(0, height - hintHeight - S(6) - addHeight), width, addHeight);
-            listHost.SetBounds(0, listTop, width, Math.Max(S(60), addRow.Top - S(8) - listTop));
+            var profileTop = Math.Max(listTop + S(40), addRow.Top - S(6) - profileHeight);
+            _gameProfileLabel.SetBounds(0, profileTop, Math.Min(S(290), Math.Max(S(80), width - S(240))), S(28));
+            _gameProfileCombo.SetBounds(Math.Min(S(300), Math.Max(S(0), width - S(220))), profileTop, Math.Min(S(220), Math.Max(S(100), width - S(300))), S(28));
+            listHost.SetBounds(0, listTop, width, Math.Max(S(60), profileTop - S(6) - listTop));
         };
         return tab;
     }

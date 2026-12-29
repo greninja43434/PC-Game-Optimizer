@@ -86,6 +86,18 @@ public sealed class AppSettings
     /// <summary>Clicking X hides the window to the system tray and keeps Game Optimizer running in the background.</summary>
     public bool RunInBackground { get; set; } = true;
 
+    /// <summary>Skip the heavy Game Mode steps (Defender and telemetry task pausing, cloud sync pause) while on battery power.</summary>
+    public bool SkipHeavyOnBattery { get; set; } = true;
+
+    /// <summary>Show a small always-on-top FPS counter while Game Mode is on and a game from the list is running.</summary>
+    public bool ShowFpsOverlay { get; set; }
+
+    /// <summary>Remind the user when Game Mode has been active this many minutes. Zero turns the reminder off.</summary>
+    public int RestoreReminderMinutes { get; set; } = 120;
+
+    /// <summary>Optional per-game profile overrides (close list and boost choices for one game).</summary>
+    public List<GameProfile> GameProfiles { get; set; } = new();
+
     public static readonly string[] DefaultLowerPriorityApps =
     {
         "chrome.exe",
@@ -115,6 +127,17 @@ public sealed class AppSettings
         "epicgameslauncher.exe",
         "discord.exe",
     };
+
+    /// <summary>Finds the profile entry for one game, if present.</summary>
+    public GameProfile? FindGameProfile(string? game)
+    {
+        if (string.IsNullOrWhiteSpace(game))
+        {
+            return null;
+        }
+
+        return GameProfiles.FirstOrDefault(p => string.Equals(p.Game, game, StringComparison.OrdinalIgnoreCase));
+    }
 
     public static AppSettings CreateDefault()
     {
@@ -156,8 +179,21 @@ public sealed class AppSettings
             ApplyGameGraphics = ApplyGameGraphics,
             NetworkPriority = NetworkPriority,
             RunInBackground = RunInBackground,
+            SkipHeavyOnBattery = SkipHeavyOnBattery,
+            ShowFpsOverlay = ShowFpsOverlay,
+            RestoreReminderMinutes = RestoreReminderMinutes,
+            GameProfiles = GameProfiles.Select(p => new GameProfile { Game = p.Game, Profile = p.Profile }).ToList(),
         };
     }
+}
+
+/// <summary>One per-game profile choice. Default means the global settings apply.</summary>
+public sealed class GameProfile
+{
+    public string Game { get; set; } = string.Empty;
+
+    /// <summary>Default, Competitive or Chill.</summary>
+    public string Profile { get; set; } = GameProfileRules.Default;
 }
 
 /// <summary>

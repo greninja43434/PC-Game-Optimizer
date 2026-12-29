@@ -69,6 +69,59 @@ internal static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint virtualKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+}
+
+/// <summary>Global hotkey registration (for example Ctrl+Alt+G). Standard user32 calls only.</summary>
+public static class WindowsHotkey
+{
+    public const int HotkeyMessage = 0x0312;
+    public const uint ModAlt = 0x0001;
+    public const uint ModControl = 0x0002;
+    public const uint ModNoRepeat = 0x4000;
+    public const uint KeyG = 0x47;
+
+    /// <summary>Registers a hotkey for the window. Returns false when another app already owns it.</summary>
+    public static bool TryRegister(IntPtr hwnd, int id, uint modifiers, uint virtualKey)
+    {
+        if (hwnd == IntPtr.Zero || !OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            return NativeMethods.RegisterHotKey(hwnd, id, modifiers | ModNoRepeat, virtualKey);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static void Unregister(IntPtr hwnd, int id)
+    {
+        if (hwnd == IntPtr.Zero || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            NativeMethods.UnregisterHotKey(hwnd, id);
+        }
+        catch
+        {
+            // The window is already gone.
+        }
+    }
 }
 
 /// <summary>Small UI-related Win32 helpers.</summary>

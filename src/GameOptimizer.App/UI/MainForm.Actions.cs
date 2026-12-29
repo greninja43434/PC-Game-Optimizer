@@ -74,23 +74,25 @@ internal sealed partial class MainForm
             : "Profile applied: Chill / Keep Discord and Browser. Browsers, chat, voice and overlays stay open. Discord, Steam and Epic stay protected.");
     }
 
-    private BoostOptions BuildBoostOptions()
+    private BoostOptions BuildBoostOptions() => BuildBoostOptions(_settings);
+
+    private static BoostOptions BuildBoostOptions(AppSettings source)
     {
         return new BoostOptions
         {
-            HelperApps = _settings.CloseHelpers.ToList(),
-            PauseCloudSync = _settings.PauseCloudSync,
+            HelperApps = source.CloseHelpers.ToList(),
+            PauseCloudSync = source.PauseCloudSync,
             CloudSyncApps = CloudSyncCatalog.Apps,
-            LowerPriorityApps = _settings.LowerPriorityApps.ToList(),
-            BoostGameProcess = _settings.BoostGameProcess,
-            UseAboveNormalForGames = _settings.UseAboveNormalForGames,
-            GameCoreMask = _settings.GameCoreMask,
-            KeepBackgroundOffCoreZero = _settings.KeepBackgroundOffCoreZero,
-            MouseTweaks = _settings.MouseTweaks,
-            PauseDefenderScans = _settings.PauseDefenderScans,
-            PauseTelemetryTasks = _settings.PauseTelemetryTasks,
-            ApplyGameGraphics = _settings.ApplyGameGraphics,
-            NetworkPriority = _settings.NetworkPriority,
+            LowerPriorityApps = source.LowerPriorityApps.ToList(),
+            BoostGameProcess = source.BoostGameProcess,
+            UseAboveNormalForGames = source.UseAboveNormalForGames,
+            GameCoreMask = source.GameCoreMask,
+            KeepBackgroundOffCoreZero = source.KeepBackgroundOffCoreZero,
+            MouseTweaks = source.MouseTweaks,
+            PauseDefenderScans = source.PauseDefenderScans,
+            PauseTelemetryTasks = source.PauseTelemetryTasks,
+            ApplyGameGraphics = source.ApplyGameGraphics,
+            NetworkPriority = source.NetworkPriority,
         };
     }
 
@@ -393,10 +395,32 @@ internal sealed partial class MainForm
             ? $"Auto-detect: {autoGame} started. Applying Game Mode..."
             : "Starting Game Mode...");
 
-        var closeApps = _settings.CloseApps.ToList();
-        var whitelist = EnabledWhitelist();
+        // A saved per-game profile changes the close list and boost choices for this game only.
+        var profileGame = autoGame ?? CurrentDetectedGames().FirstOrDefault();
+        var effective = GameProfileRules.EffectiveForGame(_settings, profileGame);
+        var profileChoice = GameProfileRules.ProfileFor(_settings, profileGame);
+        if (profileGame != null && profileChoice != GameProfileRules.Default)
+        {
+            SafeLog(LogLevel.Info, $"Game profile for {profileGame}: {profileChoice}. This game uses its own close list and boost choices.");
+        }
+
+        var closeApps = effective.CloseApps.ToList();
+        var whitelist = EnabledWhitelist(effective);
         var games = _settings.MonitoredGames.ToList();
-        var boost = BuildBoostOptions();
+        var boost = BuildBoostOptions(effective);
+
+        // Battery-aware mode: on battery power, skip the heavy steps unless the user turned it off.
+        var battery = _battery.Read();
+        var skipHeavy = BatteryPolicy.ShouldSkipHeavy(battery, effective.SkipHeavyOnBattery);
+        if (battery.OnBattery)
+        {
+            var notice = BatteryPolicy.Notice(battery, skipHeavy);
+            SafeLog(skipHeavy ? LogLevel.Warning : LogLevel.Info, notice);
+            if (skipHeavy)
+            {
+                boost = BatteryPolicy.LightForBattery(boost);
+            }
+        }
 
         ActivationResult? result = null;
         try
@@ -414,6 +438,13 @@ internal sealed partial class MainForm
             _ramResultText = Theme.FormatMemoryResult(result.RamTrim);
             _ramResultPositive = result.RamTrim.FreedMb > 0;
             _lastAutoClean = DateTime.UtcNow;
+            _sessionStartedAt = DateTimeOffset.Now;
+            _sessionAutoStarted = autoStarted;
+            _sessionGame = profileGame;
+            _sessionRamFreedMb = result.RamTrim.FreedMb;
+            _sessionRecorded = false;
+            _lastFpsFile = null;
+            _restoreReminderShown = false;
             StartFpsLogging();
             _ = WarnOnSlowGameDrivesAsync();
         }
@@ -444,7 +475,7 @@ internal sealed partial class MainForm
 
         SetBusy(true, "Restoring Windows...");
         SafeLog(LogLevel.Info, manual ? "Restoring Windows..." : "Game closed. Restoring Windows...");
-        StopFpsLogging(save: true);
+        var fpsResult = StopFpsLogging(save: true);
         try
         {
             await Task.Run(() => _engine.Restore(emergency: false));
@@ -455,6 +486,7 @@ internal sealed partial class MainForm
         }
 
         _recoveryNeeded = _engine.HasPendingRestore;
+        RecordSession(fpsResult);
         SetBusy(false);
         RefreshPowerPlanLabel();
         UpdateModeUi();
@@ -624,6 +656,62 @@ internal sealed partial class MainForm
         _gameList.EndUpdate();
         _gameListHint.Visible = _settings.MonitoredGames.Count == 0;
         _removeGameButton.Enabled = _gameList.SelectedIndex >= 0;
+        RefreshGameProfileUi();
+    }
+
+    private void RefreshGameProfileUi()
+    {
+        if (_gameProfileCombo == null || _gameProfileLabel == null)
+        {
+            return;
+        }
+
+        var index = _gameList.SelectedIndex;
+        var game = index >= 0 && index < _settings.MonitoredGames.Count ? _settings.MonitoredGames[index] : null;
+        _syncingGameProfile = true;
+        try
+        {
+            _gameProfileCombo.Enabled = game != null;
+            _gameProfileLabel.Text = game == null
+                ? "PROFILE FOR THE SELECTED GAME"
+                : "PROFILE FOR " + game.ToUpperInvariant();
+            if (game == null)
+            {
+                _gameProfileCombo.SelectedIndex = -1;
+            }
+            else
+            {
+                var choice = GameProfileRules.ProfileFor(_settings, game);
+                var choiceIndex = Array.IndexOf(GameProfileRules.Choices, choice);
+                _gameProfileCombo.SelectedIndex = Math.Max(0, choiceIndex);
+            }
+        }
+        finally
+        {
+            _syncingGameProfile = false;
+        }
+    }
+
+    private void OnGameProfileChanged(object? sender, EventArgs e)
+    {
+        if (_syncingGameProfile || _syncingUi || _gameProfileCombo.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        var index = _gameList.SelectedIndex;
+        if (index < 0 || index >= _settings.MonitoredGames.Count)
+        {
+            return;
+        }
+
+        var game = _settings.MonitoredGames[index];
+        var choice = GameProfileRules.Choices[Math.Clamp(_gameProfileCombo.SelectedIndex, 0, GameProfileRules.Choices.Length - 1)];
+        GameProfileRules.SetProfile(_settings, game, choice);
+        SaveSettings();
+        SafeLog(LogLevel.Info, choice == GameProfileRules.Default
+            ? $"{game} uses the global settings again."
+            : $"{game} now uses the {choice} profile when Auto-Detect starts Game Mode. The global settings do not change.");
     }
 
     // ---- Whitelist editor ----

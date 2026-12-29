@@ -20,6 +20,17 @@ internal sealed partial class MainForm : Form
     private readonly IStartupManager _startup;
     private readonly ICacheCleaner _cacheCleaner;
     private readonly PageFileUndoStore _pageFileUndoStore;
+    private readonly SessionStore _sessionStore;
+    private readonly WindowsElevationTask _elevation = new();
+    private readonly IBatteryStatus _battery = new WindowsBatteryStatus();
+    private readonly UpdateChecker _updateChecker = new();
+    private DateTimeOffset? _sessionStartedAt;
+    private bool _sessionAutoStarted;
+    private string? _sessionGame;
+    private long _sessionRamFreedMb;
+    private bool _sessionRecorded = true;
+    private string? _lastFpsFile;
+    private bool _restoreReminderShown;
     private PageFileUndo? _pageFileUndo;
     private IFpsCapture? _fpsCapture;
     private DateTime _lastAutoClean = DateTime.MinValue;
@@ -66,6 +77,7 @@ internal sealed partial class MainForm : Form
         _startup = new WindowsStartupManager(AppPaths.Folder);
         _cacheCleaner = new ShaderCacheCleaner();
         _pageFileUndoStore = new PageFileUndoStore(Path.Combine(AppPaths.Folder, "pagefile-backup.json"));
+        _sessionStore = new SessionStore(AppPaths.SessionsFile);
         _engine = new GameOptimizerEngine(
             _power,
             new WindowsServiceManager(),
@@ -95,6 +107,8 @@ internal sealed partial class MainForm : Form
         FormClosed += (_, _) =>
         {
             DisposeTrayIcon();
+            DisposeFpsOverlay();
+            DisposeHotkey();
             if (ReferenceEquals(_activeInstance, this))
             {
                 _activeInstance = null;
@@ -128,6 +142,7 @@ internal sealed partial class MainForm : Form
     {
         base.OnHandleCreated(e);
         WindowsThemeInterop.TryEnableDarkTitleBar(Handle);
+        RegisterHotkey();
     }
 
     protected override async void OnLoad(EventArgs e)
@@ -165,8 +180,9 @@ internal sealed partial class MainForm : Form
             RefreshPowerPlanLabel();
             UpdateRamResultLabel();
             UpdateModeUi();
-            SelectTab(0, focusGrid: false);
+            SelectPage(PageGameMode, focusGrid: false);
             RefreshStartup();
+            RefreshHistoryUi();
             await RefreshLiveAsync();
             if (_closing || IsDisposed)
             {
@@ -243,6 +259,8 @@ internal sealed partial class MainForm : Form
             await RefreshGameBoostAsync();
             await CheckAutoDetectAsync(snapshot);
             await MaybeAutoCleanAsync(snapshot);
+            CheckRestoreReminder();
+            UpdateFpsOverlay();
         }
         catch (Exception ex)
         {
@@ -407,43 +425,14 @@ internal sealed partial class MainForm : Form
         _protection = WhitelistPolicy.CreateContext(EnabledWhitelist(), _settings.MonitoredGames);
     }
 
-    private List<string> EnabledWhitelist()
+    private List<string> EnabledWhitelist() => EnabledWhitelist(_settings);
+
+    private static List<string> EnabledWhitelist(AppSettings source)
     {
-        return _settings.Whitelist.Where(w => w.Enabled).Select(w => w.Name).ToList();
+        return source.Whitelist.Where(w => w.Enabled).Select(w => w.Name).ToList();
     }
 
-    private void SelectTab(int index, bool focusGrid = true)
-    {
-        _selectedTab = Math.Clamp(index, 0, _tabPanels.Length - 1);
-        for (var i = 0; i < _tabButtons.Length; i++)
-        {
-            _tabButtons[i].Selected = i == _selectedTab;
-        }
-
-        for (var i = 0; i < _tabPanels.Length; i++)
-        {
-            var panel = _tabPanels[i];
-            panel.Visible = i == _selectedTab;
-            if (panel.Visible)
-            {
-                panel.BringToFront();
-            }
-        }
-
-        if (_selectedTab == 2)
-        {
-            LayoutBoostTab();
-        }
-        else if (_selectedTab == 3)
-        {
-            LayoutStartupTab();
-        }
-
-        if (focusGrid && _selectedTab == 0 && _processGrid.CanFocus)
-        {
-            _processGrid.Focus();
-        }
-    }
+    private void SelectTab(int index, bool focusGrid = true) => SelectPage(index, focusGrid);
 
     private void SetBusy(bool busy, string busyText = "")
     {

@@ -120,6 +120,7 @@ internal sealed partial class MainForm
     {
         var capture = _fpsCapture;
         _fpsCapture = null;
+        DisposeFpsOverlay();
         if (capture == null)
         {
             return null;
@@ -153,6 +154,7 @@ internal sealed partial class MainForm
             var folder = Path.Combine(AppPaths.Folder, "fps");
             if (FpsLogWriter.TrySave(result, folder, DateTime.Now, out var path, out var error))
             {
+                _lastFpsFile = path;
                 SafeLog(LogLevel.Success, $"{text} Saved to {path}.");
                 if (_benchmarkLabel != null)
                 {

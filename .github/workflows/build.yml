@@ -12,6 +12,11 @@ jobs:
   build:
     name: Build Game Optimizer installer and portable exe
     runs-on: windows-latest
+    env:
+      # Optional code signing. Add these two repository secrets to sign the exe and installer:
+      # CODE_SIGN_PFX_BASE64 (a .pfx file in base64) and CODE_SIGN_PFX_PASSWORD.
+      SIGNING_PFX: ${{ secrets.CODE_SIGN_PFX_BASE64 }}
+      SIGNING_PASSWORD: ${{ secrets.CODE_SIGN_PFX_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -52,6 +57,21 @@ jobs:
           $extras = Get-ChildItem dist -File | Where-Object { $_.Name -ne "GameOptimizer.exe" }
           if ($extras) { Write-Warning ("Extra files in dist: " + ($extras.Name -join ", ")) }
 
+      - name: Sign GameOptimizer.exe (optional)
+        if: env.SIGNING_PFX != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { Remove-Item $pfx -Force; throw "signtool.exe was not found." }
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGNING_PASSWORD /tr http://timestamp.digicert.com /td SHA256 "dist\GameOptimizer.exe"
+          $code = $LASTEXITCODE
+          Remove-Item $pfx -Force
+          if ($code -ne 0) { throw "Signing GameOptimizer.exe failed with exit code $code" }
+          Write-Host "GameOptimizer.exe is signed."
+
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -66,13 +86,65 @@ jobs:
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyAppVersion=1.3.0" "/DMyBuild=${{ github.run_number }}" "installer\GameOptimizer.iss"
+          & $iscc "/DMyAppVersion=1.4.0" "/DMyBuild=${{ github.run_number }}" "installer\GameOptimizer.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-          $setup = "installer-out\GameOptimizer-Setup-1.3.0.exe"
+          $setup = "installer-out\GameOptimizer-Setup-1.4.0.exe"
           if (-not (Test-Path $setup)) { throw "Installer was not produced." }
           $size = [math]::Round((Get-Item $setup).Length / 1MB, 1)
           Write-Host "Built $setup ($size MB)"
           Get-ChildItem installer-out | Format-Table Name, Length
+
+      - name: Sign installer (optional)
+        if: env.SIGNING_PFX != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { Remove-Item $pfx -Force; throw "signtool.exe was not found." }
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGNING_PASSWORD /tr http://timestamp.digicert.com /td SHA256 "installer-out\GameOptimizer-Setup-1.4.0.exe"
+          $code = $LASTEXITCODE
+          Remove-Item $pfx -Force
+          if ($code -ne 0) { throw "Signing the installer failed with exit code $code" }
+          Write-Host "Installer is signed."
+
+      - name: Self-test portable exe (Windows smoke test)
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "self-test-portable.txt"
+          $p = Start-Process -FilePath "dist\GameOptimizer.exe" -ArgumentList "--self-test", "--self-test-skip-task", "--self-test-out=$out" -Wait -PassThru
+          if (Test-Path $out) { Get-Content $out | Out-Host }
+          if ($p.ExitCode -ne 0) { throw "Portable self-test failed (exit $($p.ExitCode))." }
+
+      - name: Install, check start task, self-test installed exe, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = "installer-out\GameOptimizer-Setup-1.4.0.exe"
+          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer failed (exit $($install.ExitCode))." }
+          $folder = Join-Path $env:ProgramFiles "Game Optimizer"
+          $exe = Join-Path $folder "GameOptimizer.exe"
+          if (-not (Test-Path $exe)) { throw "Installed exe was not found at $exe" }
+
+          schtasks /Query /TN "Game Optimizer" /XML | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Setup did not create the Game Optimizer start task." }
+
+          $out = Join-Path $env:RUNNER_TEMP "self-test-installed.txt"
+          $test = Start-Process -FilePath $exe -ArgumentList "--self-test", "--self-test-out=$out" -Wait -PassThru
+          if (Test-Path $out) { Get-Content $out | Out-Host }
+          if ($test.ExitCode -ne 0) { throw "Installed self-test failed (exit $($test.ExitCode))." }
+
+          $uninstaller = Join-Path $folder "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not found at $uninstaller" }
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller failed (exit $($uninstall.ExitCode))." }
+
+          schtasks /Query /TN "Game Optimizer" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "The Game Optimizer start task still exists after uninstall." }
+          if (Test-Path $exe) { throw "The installed exe still exists after uninstall." }
+          Write-Host "Smoke test passed: install, start task, self-test and clean uninstall."
 
       - name: Upload GameOptimizer.exe artifact
         uses: actions/upload-artifact@v4
@@ -86,7 +158,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GameOptimizer-installer-win-x64
-          path: installer-out/GameOptimizer-Setup-1.3.0.exe
+          path: installer-out/GameOptimizer-Setup-1.4.0.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -94,26 +166,34 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0-build.${{ github.run_number }}
-          name: Game Optimizer v1.3.0 (Build ${{ github.run_number }})
+          tag_name: v1.4.0-build.${{ github.run_number }}
+          name: Game Optimizer v1.4.0 (Build ${{ github.run_number }})
           body: |
-            ## Game Optimizer v1.3.0 installer
+            ## Game Optimizer v1.4.0 installer
 
-            - **Recommended file:** `GameOptimizer-Setup-1.3.0.exe` (installer)
+            - **Recommended file:** `GameOptimizer-Setup-1.4.0.exe` (installer)
             - **Portable file:** `GameOptimizer.exe` (single file, no install)
             - **Platform:** Windows 10 / 11 (64-bit)
             - **Commit:** ${{ github.sha }}
             - **Workflow run:** #${{ github.run_number }}
 
-            ### What's new in v1.3.0
+            ### What's new in v1.4.0
 
-            - **One-time permission prompt:** Game Optimizer asks Windows for administrator rights once (or Setup sets it up for you). After that, every launch starts with administrator rights and no User Account Control prompt.
-            - **Runs in the background:** clicking the X button hides the window to the system tray. Game Mode, Auto-Detect and Auto RAM clean keep working. Double-click the tray icon to open the window; right-click it to exit. Turn this off on the Boost tab (Window and tray) or in the tray menu.
-            - **Open the hidden window:** starting Game Optimizer again while it is hidden in the tray opens the existing window instead of showing an "already running" message.
+            - **Clean new layout:** a left sidebar with grouped pages (Game Mode, Processes, Auto-Detect, Boost, Startup, Whitelist, History, Permission, Updates), a green accent, page titles and a quieter dark theme. The Game Mode and Memory Cleaner cards sit side by side on the home page.
+            - **Permission check and repair:** the new Permission page shows if you have administrator rights and if the one-time start task points to this exe. One button (**Fix start permission**) repairs it. Your battery state is shown there too.
+            - **Update check:** the new Updates page asks GitHub for the newest release and gives you a download button. Nothing downloads or installs by itself.
+            - **Per-game profiles:** pick Competitive, Chill or the global settings for each game in Auto-Detect. The profile changes the close list and Boost choices for that game only.
+            - **Find installed games:** one button scans Steam and Epic Games libraries (and any folder you pick) and adds the games you check to Auto-Detect.
+            - **Tray quick actions and hotkey:** the tray menu can now Start Game Mode or Restore Windows. Press **Ctrl+Alt+G** to do the same while the window is hidden.
+            - **Session history:** every session is saved with its game, length, RAM freed and FPS results on the new History page.
+            - **Optional FPS counter:** a small always-on-top window shows live FPS while Game Mode is on (off by default, Boost tab). It never touches the game.
+            - **Battery-aware mode:** on battery power Game Mode skips the heavy steps (cloud sync pause, Defender and telemetry task pause). Change it on the Boost tab.
+            - **Restore reminder:** a hint shows when Game Mode has been on for 2 hours (Boost tab).
+            - **Windows smoke test in the build:** CI now self-tests the portable exe, installs the app silently, checks the start task, self-tests the installed exe, uninstalls, and checks that the task and files are gone. Optional code signing runs when signing secrets are set.
 
             ### How to install (recommended)
 
-            1. Download `GameOptimizer-Setup-1.3.0.exe` from the Assets section of this release.
+            1. Download `GameOptimizer-Setup-1.4.0.exe` from the Assets section of this release.
             2. Double-click it and accept the User Account Control prompt (Setup needs it once).
             3. Follow the setup steps. Game Optimizer installs to `Program Files\Game Optimizer` and adds a Start Menu shortcut and a Desktop shortcut. Setup also registers the start entry, so the app opens without another permission prompt.
             4. Start **Game Optimizer** from the Start Menu or Desktop. To remove it later, use **Settings -> Apps -> Installed apps -> Game Optimizer -> Uninstall**.
@@ -121,14 +201,14 @@ jobs:
             ### Portable option
 
             1. Download `GameOptimizer.exe` from the Assets section of this release and put it in any folder.
-            2. Double-click it and accept the User Account Control prompt once. Game Optimizer remembers it, and later launches start without a prompt. It needs no installer and no .NET runtime. If you move the exe to another folder, accept one more prompt.
+            2. Double-click it and accept the User Account Control prompt once. Game Optimizer remembers it, and later launches start without a prompt. It needs no installer and no .NET runtime. If you move the exe to another folder, accept one more prompt or use **Permission -> Fix start permission**.
 
             ### Note
 
-            This build is not code-signed, so Windows SmartScreen can show a warning. Click **More info**, then **Run anyway**. Every line of source and the build workflow are in this repository, so you can inspect or build it yourself.
+            This build is signed only when the repository owner set the optional signing secrets. Without them Windows SmartScreen can show a warning: click **More info**, then **Run anyway**. Every line of source and the build workflow are in this repository, so you can inspect or build it yourself.
 
             Closed apps are not reopened by Restore. Power plan, paused services and Boost changes are restored automatically. See the README for full details.
           files: |
-            installer-out/GameOptimizer-Setup-1.3.0.exe
+            installer-out/GameOptimizer-Setup-1.4.0.exe
             dist/GameOptimizer.exe
           fail_on_unmatched_files: true

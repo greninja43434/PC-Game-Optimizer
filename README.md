@@ -5,11 +5,11 @@
 [![Build Game Optimizer](https://github.com/greninja43434/PC-Game-Optimizer/actions/workflows/build.yml/badge.svg)](https://github.com/greninja43434/PC-Game-Optimizer/actions/workflows/build.yml)
 
 Game Optimizer is a lightweight, open-source game booster for Windows 10 and Windows 11.
-GitHub Actions compiles it into a **Windows installer, `GameOptimizer-Setup-1.3.0.exe`**, and a portable **`GameOptimizer.exe`**.
+GitHub Actions compiles it into a **Windows installer, `GameOptimizer-Setup-1.4.0.exe`**, and a portable **`GameOptimizer.exe`**.
 The installer puts Game Optimizer in Program Files, adds Start Menu and Desktop shortcuts, adds an uninstaller, and sets up one-time permission so the app opens without a User Account Control prompt every time. No .NET download is needed.
 
 - **Language:** C# (.NET 8, Windows Forms)
-- **Output:** `GameOptimizer-Setup-1.3.0.exe` (installer, Inno Setup) and `GameOptimizer.exe` (portable single file, about 71 MB)
+- **Output:** `GameOptimizer-Setup-1.4.0.exe` (installer, Inno Setup) and `GameOptimizer.exe` (portable single file, about 71 MB)
 - **Platform:** Windows 10 (64-bit) and Windows 11
 - **License:** MIT
 
@@ -19,9 +19,19 @@ The installer puts Game Optimizer in Program Files, adds Start Menu and Desktop 
 
 | Feature | What it does |
 | --- | --- |
+| **Clean sidebar layout** | A left menu groups every page: **Home** (Game Mode, Processes, Auto-Detect), **Tools** (Boost, Startup, Whitelist) and **System** (History, Permission, Updates). Each page has a clear title and one-line description, the Game Mode and Memory Cleaner cards sit side by side on the home page, and a green accent marks the active page and main actions. |
 | **One-click Game Mode** | Switches to High Performance or Ultimate Performance (if available), pauses non-critical background services, closes the apps you selected, and trims unused working-set RAM. |
 | **Start without a permission prompt every time** | The first launch (or Setup) asks Windows for administrator rights once and creates a hidden start entry named **Game Optimizer** in Task Scheduler. Later launches use that entry, so the User Account Control prompt does not show again. A portable exe that you move to a new folder asks one more time and updates the entry. The uninstaller removes the entry. |
 | **Runs in the background** | Clicking X hides the window to the notification area (system tray) and keeps Game Optimizer running, so Game Mode, Auto-Detect and Auto RAM clean keep working. Double-click the tray icon to open the window again, or right-click it and click **Exit**. Turn the option off in the tray menu or on the Boost tab (**Window and tray**) to make X exit the app. Starting the app again while it is hidden opens the existing window instead of an "already running" message. |
+| **Permission check and repair** | The **Permission** page shows if you have administrator rights, if the start task named **Game Optimizer** points to this copy of the exe, and your battery state. **Fix start permission** repairs the task after one Windows prompt. |
+| **Update check** | The **Updates** page asks GitHub for the newest Game Optimizer release and shows a download button. Nothing downloads or installs by itself, and no data is sent. |
+| **Find installed games** | On the **Auto-Detect** page, **Find installed games** scans the Steam and Epic Games libraries and any folder you pick. Check the games to add them to your game list. |
+| **Per-game profiles** | Select a game in the Auto-Detect list and pick **Competitive**, **Chill** or **Use global settings** for it. That game then uses its own close list and Boost choices; the global settings do not change. |
+| **Tray quick actions and hotkey** | The tray menu can **Start Game Mode** or **Restore Windows**. Press **Ctrl+Alt+G** to do the same from any app, even while the window is hidden in the tray. |
+| **Session history** | The **History** page keeps a short report of each session: game, length, RAM freed and FPS results (average and 1% low). |
+| **Optional FPS counter** | A small always-on-top window shows live FPS while Game Mode is on and a game from your list runs. Off by default on the Boost tab (Window and tray). It is a plain window and never touches the game process. |
+| **Battery-aware mode** | On battery power Game Mode skips the heavy steps (cloud sync pause, Defender task pause, telemetry task pause). On by default on the Boost tab. |
+| **Restore reminder** | A tray hint and log line show when Game Mode has been active for 2 hours. On by default on the Boost tab. |
 | **Restore Windows** | Switches back to your previous power plan and restarts every service that Game Mode paused. |
 | **Emergency restore** | Game Mode is restored when you exit the app normally. A JSON backup in `%APPDATA%\GameOptimizer\state.json` lets the app recover and finish restoring after a crash or forced close. |
 | **Safe process manager** | Sortable live list of your processes with app icons, right-aligned monospace RAM (MB) and CPU (%) columns, row hover highlight and a compact STATUS column. Check or uncheck which apps Game Mode closes. Preferences are saved locally. |
@@ -64,8 +74,8 @@ To start a build by hand:
 
 A push to `main` (or a manual run on `main`) does three things:
 
-- uploads `GameOptimizer.exe` and `GameOptimizer-Setup-1.3.0.exe` as workflow artifacts,
-- creates a GitHub Release named `Game Optimizer v1.3.0 (Build N)`,
+- uploads `GameOptimizer.exe` and `GameOptimizer-Setup-1.4.0.exe` as workflow artifacts,
+- creates a GitHub Release named `Game Optimizer v1.4.0 (Build N)`,
 - attaches the installer and the portable exe to that release.
 
 ### Step 2 - Download
@@ -74,8 +84,8 @@ A push to `main` (or a manual run on `main`) does three things:
 
 1. Open the repository main page: `https://github.com/greninja43434/PC-Game-Optimizer`
 2. On the right side, click **Releases** (direct link: `https://github.com/greninja43434/PC-Game-Optimizer/releases`).
-3. Click the newest release, **Game Optimizer v1.3.0 (Build N)**.
-4. Under **Assets**, click **`GameOptimizer-Setup-1.3.0.exe`** (installer) or **`GameOptimizer.exe`** (portable). The download starts immediately.
+3. Click the newest release, **Game Optimizer v1.4.0 (Build N)**.
+4. Under **Assets**, click **`GameOptimizer-Setup-1.4.0.exe`** (installer) or **`GameOptimizer.exe`** (portable). The download starts immediately.
 
 **Option B - From the Actions run**
 
@@ -86,7 +96,7 @@ A push to `main` (or a manual run on `main`) does three things:
 
 ### Step 3 - Install it (recommended)
 
-1. Double-click `GameOptimizer-Setup-1.3.0.exe`.
+1. Double-click `GameOptimizer-Setup-1.4.0.exe`.
 2. Windows asks for administrator rights (User Account Control). Click **Yes**.
 3. Click through the setup steps. Game Optimizer installs to `Program Files\Game Optimizer` and adds a **Start Menu** shortcut and a **Desktop** shortcut (the desktop shortcut is checked by default). Setup also creates the start entry, so the app opens without another User Account Control prompt.
 4. On the last page, keep **Launch Game Optimizer** checked and click **Finish**.
@@ -105,7 +115,7 @@ A push to `main` (or a manual run on `main`) does three things:
 ## Quick start
 
 1. **Pick apps to close.** Open the **Processes** tab. Check the apps Game Mode should close (for example a browser or an updater). Lock icons are protected processes and cannot be checked. Your choices are saved automatically.
-2. **Try dry run first (optional).** Tick **Dry run - preview changes first** in the Game Mode card. The main button changes to **PREVIEW GAME MODE**. It shows the exact power plan change, services to pause, apps to close and memory trim. Nothing changes until you click **Start Game Mode** inside the preview.
+2. **Try dry run first (optional).** Tick **Dry run - preview changes first** in the **Game Mode** card on the home page. The main button changes to **PREVIEW GAME MODE**. It shows the exact power plan change, services to pause, apps to close and memory trim. Nothing changes until you click **Start Game Mode** inside the preview.
 3. **Start Game Mode.** Click **START GAME MODE**. The header badge changes to **GAME MODE ACTIVE** and the button changes to **RESTORE WINDOWS**.
 4. **Finish.** Click **RESTORE WINDOWS**. The previous power plan returns and paused services start again. Closed apps are not reopened. With background mode on (default), clicking X only hides the window to the tray; use **Exit** in the tray menu to close the app, which restores Windows first.
 5. **Clear RAM anytime.** Click **CLEAR RAM** in the Memory Cleaner card. The pill badge and the log show free RAM in MB before and after.
@@ -182,10 +192,11 @@ If you try to check a locked process in the Processes tab, nothing is closed. Th
 
 ## Auto-Detect Game Mode
 
-1. Open the **Auto-Detect** tab.
-2. Type a game executable, for example `cs2.exe`, `valorant.exe`, `GTA5.exe` or a full path such as `D:\Games\Game\game.exe`. The `.exe` ending is added for you if you leave it out.
+1. Open the **Auto-Detect** page.
+2. Type a game executable, for example `cs2.exe`, `valorant.exe`, `GTA5.exe` or a full path such as `D:\Games\Game\game.exe`. The `.exe` ending is added for you if you leave it out. Or click **Find installed games** to scan the Steam and Epic Games libraries (and any folder you pick) and add the games you check.
 3. Click **Add game** (or press Enter). Repeat for each game.
 4. Turn on the toggle next to **Auto-Detect Game Mode**.
+5. Optional: select a game in the list and pick a profile for it (**Competitive**, **Chill** or **Use global settings**). The profile applies only when Auto-Detect starts Game Mode for that game. It changes the close list, helpers, whitelist choice and Boost toggles used for that session, and the global settings stay as they are.
 
 Now Game Optimizer checks for these `.exe` names every 2 seconds:
 
@@ -227,7 +238,7 @@ Open the **Boost** tab for the extra performance steps. All game-related steps a
 | **Page file** | Shows the current page file entries and can set the page file on a chosen fixed drive to 8, 16, 24 or 32 GB (initial and maximum size). It takes effect after a restart. The change is not part of Game Mode: it stays until you click **Restore old page file**, which puts the first saved value back. The undo record is kept in `pagefile-backup.json`. |
 | **Game drives** | Checks which drive each running game is on. Game Mode warns in the log at start when a game sits on a hard disk (HDD); the **Check game drives** button runs the check on demand. |
 | **Shader and temp cache cleanup (on demand)** | **Clear shader and temp caches** deletes files in the DirectX shader cache, the DirectX/Vulkan caches of NVIDIA, AMD and Intel, and files in `%TEMP%` older than 7 days. It shows how many files were removed, how many MB were freed and how many files were in use and skipped. It never runs during a game and is not part of the auto loop. |
-| **Window and tray** | **Keep running in the background when I click X (tray icon)** is on by default. Clicking X hides the window to the system tray; Game Mode, Auto-Detect and Auto RAM clean keep running there. Double-click the tray icon to open the window, right-click it to exit. The same switch is in the tray menu. |
+| **Window and tray** | **Keep running in the background when I click X (tray icon)** is on by default. Clicking X hides the window to the system tray; Game Mode, Auto-Detect and Auto RAM clean keep running there. Double-click the tray icon to open the window, or right-click it to Start Game Mode / Restore Windows / Exit. **Ctrl+Alt+G** starts or restores Game Mode from any app. **Show a small FPS counter on top while Game Mode is on** adds the optional FPS window. **Battery-aware** skips cloud sync pause, Defender task pause and telemetry task pause on battery power. **Remind me when Game Mode has been on for 2 hours** adds the long-session hint. |
 | **FPS log and benchmark** | See below. |
 
 ### FPS log and benchmark
@@ -258,6 +269,8 @@ Game Optimizer keeps everything inside `%APPDATA%\GameOptimizer`:
 | `startup-backup.json` and `startup-backup\\` | Apps you turned off on the Startup tab, so they can be turned back on. |
 | `fps\\fps-*.csv` | FPS logs (average FPS, 1% low FPS, frame time, one row per second). |
 | `show.request` | Created for a moment when Game Optimizer is started a second time, so the running copy shows its hidden window. It is deleted right away. |
+| `sessions.json` | Session history for the **History** page: game, start and end time, RAM freed, FPS results and the FPS log file. Kept for the newest 100 sessions and capped in size. |
+| `self-test.txt` | Only written when the app runs with `--self-test` (used by the build pipeline). |
 
 **Normal exit:** exiting Game Optimizer (tray icon -> **Exit**, or the X button when background mode is off) while Game Mode is active restores the power plan and starts paused services first, then closes. Clicking X with background mode on (default) does not exit: the window hides to the tray and Game Mode keeps running.
 
@@ -289,12 +302,21 @@ dotnet publish src/GameOptimizer.App/GameOptimizer.App.csproj -c Release -r win-
   -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist
 
 # 3. Build the Windows installer (needs Inno Setup 6: https://jrsoftware.org/isdl.php)
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.3.0 installer\GameOptimizer.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.4.0 installer\GameOptimizer.iss
 ```
 
-The results are `dist\GameOptimizer.exe` (portable: one file, no installer, no external DLLs or runtime needed) and `installer-out\GameOptimizer-Setup-1.3.0.exe` (installer with Start Menu and Desktop shortcuts and an uninstaller).
+The results are `dist\GameOptimizer.exe` (portable: one file, no installer, no external DLLs or runtime needed) and `installer-out\GameOptimizer-Setup-1.4.0.exe` (installer with Start Menu and Desktop shortcuts and an uninstaller).
 
 The GitHub Actions workflow `.github/workflows/build.yml` runs the same commands on `windows-latest` (Inno Setup is installed with Chocolatey), uploads the artifacts and creates the Release on every push to `main` and on manual `workflow_dispatch`.
+
+Before upload, the workflow also runs a Windows smoke test:
+
+1. `GameOptimizer.exe --self-test --self-test-skip-task` checks the portable exe (settings, per-game profiles, history, update rules, game finder, battery read, data paths) and writes `self-test.txt`.
+2. The installer runs silently, then `schtasks /Query /TN "Game Optimizer"` proves Setup created the one-time start task.
+3. The installed exe runs `--self-test` again; this run also checks that the start task points to the installed exe.
+4. The uninstaller runs silently, and the workflow checks that the task and the installed files are gone.
+
+**Optional code signing:** add repository secrets `CODE_SIGN_PFX_BASE64` (a `.pfx` code-signing certificate in base64) and `CODE_SIGN_PFX_PASSWORD`. The workflow then signs `GameOptimizer.exe` and the installer with `signtool.exe` before upload. Without these secrets the files are unsigned and Windows SmartScreen may warn on first run.
 
 The app manifest (`src/GameOptimizer.App/app.manifest`) starts asInvoker (so Windows shows no automatic UAC prompt), declares Windows 10/11 compatibility and enables Per-Monitor V2 DPI awareness. The app elevates itself once (or Setup runs `GameOptimizer.exe --setup-task`) and registers the **Game Optimizer** scheduled task with the highest rights and no trigger. Later launches run that task, which starts the app as administrator without a prompt. A second launch while the app is hidden in the tray asks the running copy to show its window via `show.request`. Setup removes the task again on uninstall.
 
@@ -314,6 +336,12 @@ The app manifest (`src/GameOptimizer.App/app.manifest`) starts asInvoker (so Win
 │   ├── GameOptimizer.Core               # Platform-independent logic + Windows API wrappers
 │   │   ├── GameOptimizerEngine.cs       # Activate, Restore, preview, RAM clean, state backup
 │   │   ├── Elevation.cs                 # One-time UAC setup: start task XML, policy, schtasks wrapper
+│   │   ├── GameProfiles.cs              # Per-game Competitive / Chill profile rules
+│   │   ├── GameLibraries.cs             # Finds installed Steam / Epic games and likely game .exe files
+│   │   ├── SessionHistory.cs            # Session reports and newest-first history store
+│   │   ├── Updates.cs                   # GitHub release check and version compare
+│   │   ├── Battery.cs                   # Battery status and battery-aware policy
+│   │   ├── SelfTest.cs                  # Checks used by the --self-test build smoke test
 │   │   ├── Presets.cs                   # Overlay/recorder presets, Competitive/Chill profiles, CPU masks
 │   │   ├── CacheCleaner.cs              # On-demand GPU shader cache and old temp file cleaner
 │   │   ├── WhitelistPolicy.cs           # Hardcoded groups + user-editable protection rules
@@ -326,10 +354,12 @@ The app manifest (`src/GameOptimizer.App/app.manifest`) starts asInvoker (so Win
 │   └── GameOptimizer.App                # WinForms UI (net8.0-windows)
 │       ├── app.manifest                 # asInvoker (one-time elevation), DPI awareness, Win10/11
 │       ├── Assets/app.ico, app.png      # App icon and logo
-│       ├── Program.cs                   # Startup, one-time elevation task, single instance, fatal error restore
+│       ├── Program.cs                   # Startup, self-test, one-time elevation task, single instance, fatal error restore
 │       ├── Resources.cs                 # Embedded icon and logo loader
 │       └── UI
-│           ├── MainForm*.cs             # Layout, tabs, actions, activity log, tray icon
+│           ├── MainForm*.cs             # Sidebar layout, pages, actions, history, permission, updates, tray icon
+│           ├── FpsOverlayForm.cs        # Small always-on-top FPS counter window
+│           ├── GameFinderDialog.cs      # Pick found Steam / Epic games to watch
 │           ├── ProcessGrid.cs           # Sortable, checkable, owner-drawn process list with icons
 │           ├── ProcessIconCache.cs      # Cached 16 x 16 icons for the process list
 │           ├── PreviewDialog.cs         # Dry-run preview

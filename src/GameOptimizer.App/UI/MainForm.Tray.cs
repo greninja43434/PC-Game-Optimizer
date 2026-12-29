@@ -4,14 +4,18 @@ namespace GameOptimizer.UI;
 
 internal sealed partial class MainForm
 {
-    // ---- Tray icon and background mode ----
+    // ---- Tray icon, background mode, quick actions and hotkey ----
 
     private NotifyIcon? _trayIcon;
     private ContextMenuStrip? _trayMenu;
     private ToolStripMenuItem? _trayBackgroundItem;
+    private ToolStripMenuItem? _trayToggleItem;
     private bool _exitRequested;
     private bool _trayHintShown;
     private bool _trayHintLogged;
+
+    private const int HotkeyId = 0x474F;
+    private bool _hotkeyRegistered;
 
     private static string TrayTooltip(bool active) => active ? "Game Optimizer - Game Mode is active" : "Game Optimizer";
 
@@ -23,9 +27,14 @@ internal sealed partial class MainForm
         }
 
         _trayMenu = new ContextMenuStrip();
-        var openItem = new ToolStripMenuItem("Open Game Optimizer") { Font = new Font(SystemFonts.MenuFont ?? Font, FontStyle.Bold) };
+        _trayToggleItem = new ToolStripMenuItem("Start Game Mode") { Font = new Font(SystemFonts.MenuFont ?? Font, FontStyle.Bold) };
+        _trayToggleItem.Click += async (_, _) => await ToggleGameModeFromTrayAsync();
+        _trayMenu.Items.Add(_trayToggleItem);
+
+        var openItem = new ToolStripMenuItem("Open Game Optimizer");
         openItem.Click += (_, _) => ShowFromTray();
         _trayMenu.Items.Add(openItem);
+        _trayMenu.Items.Add(new ToolStripSeparator());
 
         _trayBackgroundItem = new ToolStripMenuItem("Keep running in the background when I close the window")
         {
@@ -45,6 +54,17 @@ internal sealed partial class MainForm
             if (_trayBackgroundItem != null)
             {
                 _trayBackgroundItem.Checked = _settings.RunInBackground;
+            }
+
+            if (_trayToggleItem != null)
+            {
+                var active = _engine.IsActive;
+                _trayToggleItem.Enabled = !_busy;
+                _trayToggleItem.Text = _busy
+                    ? "Working..."
+                    : active
+                        ? "Restore Windows"
+                        : "Start Game Mode";
             }
         };
 
@@ -71,6 +91,11 @@ internal sealed partial class MainForm
             _trayIcon.Text = TrayTooltip(_engine.IsActive);
             _trayIcon.Visible = _settings.RunInBackground;
         }
+
+        if (_trayToggleItem != null)
+        {
+            _trayToggleItem.Text = _engine.IsActive ? "Restore Windows" : "Start Game Mode";
+        }
     }
 
     private void DisposeTrayIcon()
@@ -93,6 +118,85 @@ internal sealed partial class MainForm
         _trayMenu?.Dispose();
         _trayMenu = null;
         _trayBackgroundItem = null;
+        _trayToggleItem = null;
+    }
+
+    private void ShowTrayBalloon(string title, string text)
+    {
+        if (_trayIcon == null || !_trayIcon.Visible)
+        {
+            return;
+        }
+
+        try
+        {
+            _trayIcon.ShowBalloonTip(5000, title, text, ToolTipIcon.Info);
+        }
+        catch
+        {
+            // The hint is optional.
+        }
+    }
+
+    /// <summary>Start or restore Game Mode from the tray menu or the Ctrl+Alt+G hotkey.</summary>
+    private async Task ToggleGameModeFromTrayAsync()
+    {
+        if (_busy || _closing || IsDisposed)
+        {
+            return;
+        }
+
+        if (_engine.IsActive)
+        {
+            await RestoreAsync(manual: true);
+            return;
+        }
+
+        if (_engine.HasPendingRestore)
+        {
+            await RestoreAsync(manual: true);
+            return;
+        }
+
+        await ActivateAsync(autoStarted: false, autoGame: null);
+    }
+
+    private void RegisterHotkey()
+    {
+        if (_hotkeyRegistered || !IsHandleCreated)
+        {
+            return;
+        }
+
+        _hotkeyRegistered = WindowsHotkey.TryRegister(
+            Handle,
+            HotkeyId,
+            WindowsHotkey.ModControl | WindowsHotkey.ModAlt,
+            WindowsHotkey.KeyG);
+        if (!_hotkeyRegistered)
+        {
+            SafeLog(LogLevel.Info, "Ctrl+Alt+G is used by another app, so the quick start/restore hotkey is off. Use the tray menu instead.");
+        }
+    }
+
+    private void DisposeHotkey()
+    {
+        if (_hotkeyRegistered && IsHandleCreated)
+        {
+            WindowsHotkey.Unregister(Handle, HotkeyId);
+        }
+
+        _hotkeyRegistered = false;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == WindowsHotkey.HotkeyMessage && m.WParam.ToInt64() == HotkeyId && !_busy && !_closing)
+        {
+            // The hotkey works while the window is hidden in the tray.
+            _ = ToggleGameModeFromTrayAsync();
+        }
     }
 
     /// <summary>Shows the window again from the tray or the taskbar.</summary>
@@ -131,14 +235,7 @@ internal sealed partial class MainForm
         if (!_trayHintShown && _trayIcon != null)
         {
             _trayHintShown = true;
-            try
-            {
-                _trayIcon.ShowBalloonTip(3000, "Game Optimizer", "Still running in the background. Double-click the tray icon to open it.", ToolTipIcon.Info);
-            }
-            catch
-            {
-                // The hint is optional.
-            }
+            ShowTrayBalloon("Game Optimizer", "Still running in the background. Double-click the tray icon to open it.");
         }
     }
 

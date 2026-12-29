@@ -79,6 +79,9 @@ internal sealed partial class MainForm
 
     private Label _windowSection = null!;
     private DarkCheckBox _runInBackgroundCheck = null!;
+    private DarkCheckBox _fpsOverlayCheck = null!;
+    private DarkCheckBox _batteryCheck = null!;
+    private DarkCheckBox _restoreReminderCheck = null!;
     private Label _trayHint = null!;
 
     private sealed record CoreMaskOption(string Label, long Mask)
@@ -528,8 +531,20 @@ internal sealed partial class MainForm
         _runInBackgroundCheck.CheckedChanged += OnRunInBackgroundChanged;
         tab.Controls.Add(_runInBackgroundCheck);
 
-        _trayHint = HintLabel("When this is on, the X button hides the window in the notification area (system tray). Game Mode and Auto-Detect keep working there. Double-click the tray icon to open the window again, or right-click it and click Exit.");
+        _trayHint = HintLabel("When this is on, the X button hides the window in the notification area (system tray). Game Mode and Auto-Detect keep working there. Double-click the tray icon to open the window again, or right-click it and click Exit. Ctrl+Alt+G starts or restores Game Mode from anywhere.");
         tab.Controls.Add(_trayHint);
+
+        _fpsOverlayCheck = new DarkCheckBox("Show a small FPS counter on top while Game Mode is on");
+        _fpsOverlayCheck.CheckedChanged += OnFpsOverlayChanged;
+        tab.Controls.Add(_fpsOverlayCheck);
+
+        _batteryCheck = new DarkCheckBox("Battery-aware: skip heavy steps (Defender, telemetry, cloud sync) on battery power");
+        _batteryCheck.CheckedChanged += OnBatteryAwareChanged;
+        tab.Controls.Add(_batteryCheck);
+
+        _restoreReminderCheck = new DarkCheckBox("Remind me when Game Mode has been on for 2 hours");
+        _restoreReminderCheck.CheckedChanged += OnRestoreReminderChanged;
+        tab.Controls.Add(_restoreReminderCheck);
 
         tab.Resize += (_, _) => LayoutBoostTab();
         return tab;
@@ -660,8 +675,14 @@ internal sealed partial class MainForm
         y += S(24);
         _runInBackgroundCheck.SetBounds(0, y, w, S(24));
         y += S(28);
-        _trayHint.SetBounds(0, y, w, S(36));
-        y += S(44);
+        _trayHint.SetBounds(0, y, w, S(48));
+        y += S(54);
+        _fpsOverlayCheck.SetBounds(0, y, w, S(24));
+        y += S(28);
+        _batteryCheck.SetBounds(0, y, w, S(24));
+        y += S(28);
+        _restoreReminderCheck.SetBounds(0, y, w, S(24));
+        y += S(30);
 
         _boostTab.AutoScrollMinSize = new Size(0, y + S(12));
     }
@@ -923,6 +944,50 @@ internal sealed partial class MainForm
         };
     }
 
+    private void OnFpsOverlayChanged(object? sender, EventArgs e)
+    {
+        if (_syncingUi)
+        {
+            return;
+        }
+
+        _settings.ShowFpsOverlay = _fpsOverlayCheck.Checked;
+        SaveSettings();
+        SafeLog(LogLevel.Info, _settings.ShowFpsOverlay
+            ? "FPS counter on: a small always-on-top window shows live FPS while Game Mode is on and a game from your list runs."
+            : "FPS counter off.");
+        UpdateFpsOverlay();
+    }
+
+    private void OnBatteryAwareChanged(object? sender, EventArgs e)
+    {
+        if (_syncingUi)
+        {
+            return;
+        }
+
+        _settings.SkipHeavyOnBattery = _batteryCheck.Checked;
+        SaveSettings();
+        SafeLog(LogLevel.Info, _settings.SkipHeavyOnBattery
+            ? "Battery-aware mode on: on battery power, Game Mode skips cloud sync pause, Defender task pause and telemetry task pause."
+            : "Battery-aware mode off: all Game Mode steps run on battery too.");
+    }
+
+    private void OnRestoreReminderChanged(object? sender, EventArgs e)
+    {
+        if (_syncingUi)
+        {
+            return;
+        }
+
+        _settings.RestoreReminderMinutes = _restoreReminderCheck.Checked ? 120 : 0;
+        _restoreReminderShown = false;
+        SaveSettings();
+        SafeLog(LogLevel.Info, _settings.RestoreReminderMinutes > 0
+            ? "Restore reminder on: a hint shows when Game Mode has been active for 2 hours."
+            : "Restore reminder off.");
+    }
+
     private void OnGamePriorityChanged(object? sender, EventArgs e)
     {
         if (_syncingUi || _syncingCoreOptions)
@@ -1088,6 +1153,9 @@ internal sealed partial class MainForm
             _telemetryCheck.Checked = _settings.PauseTelemetryTasks;
             _autoCleanCheck.Checked = _settings.AutoCleanEnabled;
             _runInBackgroundCheck.Checked = _settings.RunInBackground;
+            _fpsOverlayCheck.Checked = _settings.ShowFpsOverlay;
+            _batteryCheck.Checked = _settings.SkipHeavyOnBattery;
+            _restoreReminderCheck.Checked = _settings.RestoreReminderMinutes > 0;
             _syncingCoreOptions = true;
             try
             {

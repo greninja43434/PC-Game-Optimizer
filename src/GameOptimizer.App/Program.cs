@@ -18,6 +18,13 @@ internal static class Program
         var exePath = Environment.ProcessPath ?? Application.ExecutablePath;
         var elevation = new WindowsElevationTask();
 
+        // Build check: proves the shipped exe starts and its core rules work, then exits with code 0 or 1.
+        if (ElevationPolicy.HasSwitch(args, SelfTestRunner.SelfTestSwitch))
+        {
+            RunSelfTest(args, exePath, elevation);
+            return;
+        }
+
         // Installer helper: Setup runs "GameOptimizer.exe --setup-task" while Setup is still elevated.
         // It only creates the start task, then exits without a window.
         if (ElevationPolicy.HasSwitch(args, ElevationPolicy.SetupTaskSwitch))
@@ -98,6 +105,38 @@ internal static class Program
 
         Application.Run(new MainForm());
         GC.KeepAlive(_instanceMutex);
+    }
+
+    /// <summary>Runs the built-in self-test, writes a small report and exits with 0 (pass) or 1 (fail).</summary>
+    private static void RunSelfTest(string[] args, string exePath, WindowsElevationTask elevation)
+    {
+        var skipTask = ElevationPolicy.HasSwitch(args, SelfTestRunner.SelfTestSkipTaskSwitch);
+        string? taskXml = null;
+        if (!skipTask)
+        {
+            elevation.TryQueryTaskXml(out taskXml, out _);
+        }
+
+        IBatteryStatus? battery = OperatingSystem.IsWindows() ? new WindowsBatteryStatus() : null;
+        var checks = SelfTestRunner.Run(exePath, taskXml, skipTask, Path.GetTempPath(), battery);
+        var text = SelfTestRunner.Format(checks, exePath);
+        var outPath = SelfTestRunner.GetOutputPath(args, AppPaths.SelfTestFile) ?? AppPaths.SelfTestFile;
+        try
+        {
+            var directory = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllText(outPath, text);
+        }
+        catch
+        {
+            // The exit code still reports the result.
+        }
+
+        Environment.Exit(SelfTestRunner.AllPassed(checks) ? 0 : 1);
     }
 
     /// <summary>Asks Windows for administrator rights with the standard prompt and opens a new copy.</summary>

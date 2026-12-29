@@ -84,6 +84,50 @@ public sealed class EtwFpsCapture : IFpsCapture
         }
     }
 
+    /// <summary>
+    /// Returns the frames per second over the last second of captured frames, for the live FPS overlay.
+    /// Returns null when no recent frames exist (for example the game is minimized).
+    /// </summary>
+    public double? GetLiveFps()
+    {
+        lock (_gate)
+        {
+            var bestPid = -1;
+            var bestCount = 1;
+            foreach (var pair in _framesByPid)
+            {
+                if (pair.Value.Count > bestCount)
+                {
+                    bestCount = pair.Value.Count;
+                    bestPid = pair.Key;
+                }
+            }
+
+            if (bestPid < 0 || !_framesByPid.TryGetValue(bestPid, out var stamps) || stamps.Count < 2)
+            {
+                return null;
+            }
+
+            var last = stamps[^1];
+            var windowStart = last - 1000.0;
+            var count = 0;
+            for (var i = stamps.Count - 1; i >= 0 && stamps[i] >= windowStart; i--)
+            {
+                count++;
+            }
+
+            var span = last - Math.Max(windowStart, stamps[^Math.Min(count, stamps.Count)]);
+            if (count < 2 || span <= 0)
+            {
+                return null;
+            }
+
+            // Use the real span so a short burst of frames does not report a too-high number.
+            span = Math.Min(1000.0, span);
+            return span >= 250.0 ? (count - 1) * 1000.0 / span : null;
+        }
+    }
+
     public FpsCaptureResult? Stop()
     {
         try
