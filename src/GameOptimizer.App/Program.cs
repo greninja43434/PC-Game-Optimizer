@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using GameOptimizer.Core;
 using GameOptimizer.UI;
 
 namespace GameOptimizer;
@@ -6,27 +9,87 @@ internal static class Program
 {
     private static Mutex? _instanceMutex;
 
+    /// <summary>Message for the activity log about the one-time permission setup. Set before MainForm starts.</summary>
+    internal static string? StartupNotice;
+
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        var exePath = Environment.ProcessPath ?? Application.ExecutablePath;
+        var elevation = new WindowsElevationTask();
+
+        // Installer helper: Setup runs "GameOptimizer.exe --setup-task" while Setup is still elevated.
+        // It only creates the start task, then exits without a window.
+        if (ElevationPolicy.HasSwitch(args, ElevationPolicy.SetupTaskSwitch))
+        {
+            elevation.Register(exePath, ElevationPolicy.ElevatedSwitch, out _);
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
 
+        var isElevated = elevation.IsCurrentProcessElevated();
+        var launchedByTask = ElevationPolicy.HasSwitch(args, ElevationPolicy.ElevatedSwitch);
+        if (!isElevated)
+        {
+            // First launch: the task does not exist yet, so ask Windows once with the UAC prompt.
+            // Later launches: start the task, which opens the app with administrator rights and no prompt.
+            var taskReady = !launchedByTask && elevation.IsTaskRegisteredForCurrentExe(exePath, out _);
+            var action = ElevationPolicy.Decide(isElevated: false, taskReady: taskReady, launchedByTask: launchedByTask);
+            if (action == ElevationStartAction.StartTaskAndExit)
+            {
+                if (elevation.Run(out _))
+                {
+                    return;
+                }
+
+                action = ElevationStartAction.PromptAndExit;
+            }
+
+            if (action == ElevationStartAction.PromptAndExit)
+            {
+                StartElevatedCopy(exePath);
+                return;
+            }
+
+            StartupNotice = ElevationPolicy.NotElevatedNotice;
+        }
+
+        var alreadyRunning = false;
         try
         {
             _instanceMutex = new Mutex(initiallyOwned: true, @"Local\GameOptimizer.SingleInstance", out var createdNew);
-            if (!createdNew)
-            {
-                MessageBox.Show(
-                    "Game Optimizer is already running.",
-                    "Game Optimizer",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
-                return;
-            }
+            alreadyRunning = !createdNew;
         }
         catch
         {
             // If the mutex cannot be created, keep starting normally.
+        }
+
+        if (alreadyRunning)
+        {
+            // Another copy is open, maybe hidden in the tray. Ask it to show its window and close quietly.
+            if (!AppPaths.RequestShow())
+            {
+                MessageBox.Show(
+                    "Game Optimizer is already running. Look for its icon in the system tray.",
+                    "Game Optimizer",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
+
+            return;
+        }
+
+        if (isElevated)
+        {
+            // Make sure the next launch skips the UAC prompt too (portable first run, or a moved exe).
+            if (!elevation.IsTaskRegisteredForCurrentExe(exePath, out _))
+            {
+                StartupNotice = elevation.Register(exePath, ElevationPolicy.ElevatedSwitch, out var taskError)
+                    ? ElevationPolicy.TaskReadyNotice
+                    : ElevationPolicy.TaskFailedNotice + (taskError ?? "unknown error");
+            }
         }
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -35,6 +98,30 @@ internal static class Program
 
         Application.Run(new MainForm());
         GC.KeepAlive(_instanceMutex);
+    }
+
+    /// <summary>Asks Windows for administrator rights with the standard prompt and opens a new copy.</summary>
+    private static void StartElevatedCopy(string exePath)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = exePath,
+                UseShellExecute = true,
+                Verb = "runas",
+                WorkingDirectory = ElevationPolicy.GetWorkingDirectory(exePath),
+            };
+            Process.Start(psi);
+        }
+        catch (Win32Exception)
+        {
+            // The user declined the administrator prompt.
+        }
+        catch
+        {
+            // Starting the elevated copy is best effort. The next launch tries again.
+        }
     }
 
     private static void HandleFatalError(Exception? exception)

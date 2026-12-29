@@ -83,6 +83,9 @@ public sealed class AppSettings
     /// <summary>Mark running games' traffic with DSCP 46 while Game Mode is active.</summary>
     public bool NetworkPriority { get; set; } = true;
 
+    /// <summary>Clicking X hides the window to the system tray and keeps Game Optimizer running in the background.</summary>
+    public bool RunInBackground { get; set; } = true;
+
     public static readonly string[] DefaultLowerPriorityApps =
     {
         "chrome.exe",
@@ -152,6 +155,7 @@ public sealed class AppSettings
             PauseTelemetryTasks = PauseTelemetryTasks,
             ApplyGameGraphics = ApplyGameGraphics,
             NetworkPriority = NetworkPriority,
+            RunInBackground = RunInBackground,
         };
     }
 }

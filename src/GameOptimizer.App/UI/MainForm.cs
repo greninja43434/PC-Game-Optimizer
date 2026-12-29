@@ -88,10 +88,13 @@ internal sealed partial class MainForm : Form
         RefreshSettingsUi();
         _syncingUi = false;
 
+        BuildTrayIcon();
+
         _timer.Tick += OnTimerTick;
         FormClosing += OnFormClosing;
         FormClosed += (_, _) =>
         {
+            DisposeTrayIcon();
             if (ReferenceEquals(_activeInstance, this))
             {
                 _activeInstance = null;
@@ -144,6 +147,13 @@ internal sealed partial class MainForm : Form
             }
 
             AppendLogEntry(new LogEntry(DateTime.Now, LogLevel.Info, "Game Optimizer ready."));
+            if (!string.IsNullOrEmpty(Program.StartupNotice))
+            {
+                var noticeLevel = string.Equals(Program.StartupNotice, ElevationPolicy.TaskReadyNotice, StringComparison.Ordinal)
+                    ? LogLevel.Info
+                    : LogLevel.Warning;
+                AppendLogEntry(new LogEntry(DateTime.Now, noticeLevel, Program.StartupNotice));
+            }
             if (_recoveryNeeded)
             {
                 var state = _engine.GetState();
@@ -185,7 +195,14 @@ internal sealed partial class MainForm : Form
 
     private async void OnTimerTick(object? sender, EventArgs e)
     {
-        if (_closing || _busy || _sampling)
+        if (_closing)
+        {
+            return;
+        }
+
+        HandleShowRequest();
+
+        if (_busy || _sampling)
         {
             return;
         }
@@ -551,6 +568,14 @@ internal sealed partial class MainForm : Form
     {
         if (_closing)
         {
+            return;
+        }
+
+        // Clicking X hides the window to the tray when background mode is on. Use Exit in the tray menu to really exit.
+        if (!_exitRequested && e.CloseReason == CloseReason.UserClosing && _settings.RunInBackground)
+        {
+            e.Cancel = true;
+            HideToTray();
             return;
         }
 

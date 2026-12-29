@@ -12,6 +12,45 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(Folder, "settings.json");
     public static string StateFile => Path.Combine(Folder, "state.json");
+
+    /// <summary>Asks a running copy of Game Optimizer to show its window (for example when it is hidden in the tray).</summary>
+    public static bool RequestShow() => RequestShow(Folder);
+
+    /// <summary>Returns true once when another copy asked this one to show its window.</summary>
+    public static bool TryConsumeShowRequest() => TryConsumeShowRequest(Folder);
+
+    public static bool RequestShow(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "show.request"), DateTimeOffset.Now.ToString("O"));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryConsumeShowRequest(string folder)
+    {
+        try
+        {
+            var path = Path.Combine(folder, "show.request");
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            File.Delete(path);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 }
 
 internal static class JsonDefaults
@@ -121,6 +160,7 @@ public sealed class SettingsStore
         clean.PauseTelemetryTasks = settings.PauseTelemetryTasks;
         clean.ApplyGameGraphics = settings.ApplyGameGraphics;
         clean.NetworkPriority = settings.NetworkPriority;
+        clean.RunInBackground = settings.RunInBackground;
 
         // Helpers are a fixed catalog. Unknown names are dropped.
         clean.CloseHelpers.AddRange(NormalizeList(settings.CloseHelpers).Where(HelperCatalog.IsKnown));

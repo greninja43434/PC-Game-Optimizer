@@ -144,7 +144,7 @@ internal sealed partial class MainForm
 
         _appSubtitle = new Label
         {
-            Text = "Lightweight game booster  \u00b7  Open source  \u00b7  v1.2.0",
+            Text = "Lightweight game booster  \u00b7  Open source  \u00b7  v1.3.0",
             Font = Theme.Small,
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Bg,

@@ -2,11 +2,13 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="GameOptimizer.app" />
 
-  <!-- Game Optimizer needs administrator rights to change power plans, pause services and close apps. -->
+  <!-- Game Optimizer starts asInvoker so Windows does not show the User Account Control prompt on every launch.
+       The app asks for administrator rights once, then creates a scheduled task ("Game Optimizer") that starts it
+       with the highest rights from then on. The installer creates the same task, so installed copies never prompt. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

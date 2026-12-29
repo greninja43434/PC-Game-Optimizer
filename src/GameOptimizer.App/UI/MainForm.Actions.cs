@@ -118,6 +118,11 @@ internal sealed partial class MainForm
             active ? Theme.Success : Theme.TextMuted,
             active ? Theme.Success : Theme.TextMuted);
 
+        if (_trayIcon != null)
+        {
+            _trayIcon.Text = TrayTooltip(active);
+        }
+
         if (_busy)
         {
             _bigButton.Kind = ButtonKind.Neutral;

@@ -3,10 +3,10 @@
 ; Program Files, adds Start Menu and Desktop shortcuts, and registers an uninstaller.
 ;
 ; Build (from the repository root, after dotnet publish -o dist):
-;   ISCC.exe /DMyAppVersion=1.2.0 /DMyBuild=3 installer\GameOptimizer.iss
+;   ISCC.exe /DMyAppVersion=1.3.0 /DMyBuild=3 installer\GameOptimizer.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.0"
+  #define MyAppVersion "1.3.0"
 #endif
 
 #ifndef MyBuild
@@ -66,4 +66,10 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Comment: 
 Name: "{autoprograms}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Run]
+; Creates the "Game Optimizer" scheduled task (highest rights) while Setup is still elevated,
+; so every later launch starts without a User Account Control prompt.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--setup-task"; StatusMsg: "Setting up start without a permission prompt..."; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""Game Optimizer"" /F"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteGameOptimizerStartTask"

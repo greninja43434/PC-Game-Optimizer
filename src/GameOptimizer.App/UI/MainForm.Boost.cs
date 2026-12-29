@@ -77,6 +77,10 @@ internal sealed partial class MainForm
     private AccentButton _cacheButton = null!;
     private Label _cacheResultLabel = null!;
 
+    private Label _windowSection = null!;
+    private DarkCheckBox _runInBackgroundCheck = null!;
+    private Label _trayHint = null!;
+
     private sealed record CoreMaskOption(string Label, long Mask)
     {
         public override string ToString() => Label;
@@ -514,6 +518,19 @@ internal sealed partial class MainForm
         };
         tab.Controls.Add(_cacheResultLabel);
 
+        _windowSection = SectionCaption("WINDOW AND TRAY");
+        tab.Controls.Add(_windowSection);
+
+        _runInBackgroundCheck = new DarkCheckBox("Keep running in the background when I click X (tray icon)")
+        {
+            AccessibleName = "Keep running in the background when I close the window",
+        };
+        _runInBackgroundCheck.CheckedChanged += OnRunInBackgroundChanged;
+        tab.Controls.Add(_runInBackgroundCheck);
+
+        _trayHint = HintLabel("When this is on, the X button hides the window in the notification area (system tray). Game Mode and Auto-Detect keep working there. Double-click the tray icon to open the window again, or right-click it and click Exit.");
+        tab.Controls.Add(_trayHint);
+
         tab.Resize += (_, _) => LayoutBoostTab();
         return tab;
     }
@@ -638,6 +655,13 @@ internal sealed partial class MainForm
         _cacheButton.SetBounds(0, y, S(230), S(34));
         _cacheResultLabel.SetBounds(S(242), y - S(2), Math.Max(S(100), w - S(242)), S(52));
         y += S(58);
+
+        _windowSection.SetBounds(0, y, w, S(18));
+        y += S(24);
+        _runInBackgroundCheck.SetBounds(0, y, w, S(24));
+        y += S(28);
+        _trayHint.SetBounds(0, y, w, S(36));
+        y += S(44);
 
         _boostTab.AutoScrollMinSize = new Size(0, y + S(12));
     }
@@ -1063,6 +1087,7 @@ internal sealed partial class MainForm
             _defenderCheck.Checked = _settings.PauseDefenderScans;
             _telemetryCheck.Checked = _settings.PauseTelemetryTasks;
             _autoCleanCheck.Checked = _settings.AutoCleanEnabled;
+            _runInBackgroundCheck.Checked = _settings.RunInBackground;
             _syncingCoreOptions = true;
             try
             {
