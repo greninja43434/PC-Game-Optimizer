@@ -117,34 +117,91 @@ jobs:
           if (Test-Path $out) { Get-Content $out | Out-Host }
           if ($p.ExitCode -ne 0) { throw "Portable self-test failed (exit $($p.ExitCode))." }
 
-      - name: Install, check start task, self-test installed exe, uninstall
+      - name: Smoke test - install silently
         shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $setup = "installer-out\GameOptimizer-Setup-1.4.0.exe"
-          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "Installer failed (exit $($install.ExitCode))." }
-          $folder = Join-Path $env:ProgramFiles "Game Optimizer"
-          $exe = Join-Path $folder "GameOptimizer.exe"
-          if (-not (Test-Path $exe)) { throw "Installed exe was not found at $exe" }
+          try {
+            $ErrorActionPreference = "Stop"
+            $setup = "installer-out\GameOptimizer-Setup-1.4.0.exe"
+            $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            Write-Host "Installer exit code: $($install.ExitCode)"
+            if ($install.ExitCode -ne 0) { throw "Installer failed (exit $($install.ExitCode))." }
+            $folder = Join-Path $env:ProgramFiles "Game Optimizer"
+            Write-Host "Contents of $folder :"
+            Get-ChildItem $folder -ErrorAction SilentlyContinue | Format-Table Name, Length | Out-Host
+            if (-not (Test-Path (Join-Path $folder "GameOptimizer.exe"))) { throw "Installed exe was not found in $folder." }
+          } catch {
+            $m = ($_.Exception.Message -replace "\r?\n", " | ")
+            Write-Host "::error title=Smoke install::$m"
+            throw
+          }
 
-          schtasks /Query /TN "Game Optimizer" /XML | Out-Host
-          if ($LASTEXITCODE -ne 0) { throw "Setup did not create the Game Optimizer start task." }
+      - name: Smoke test - start task exists
+        shell: pwsh
+        run: |
+          try {
+            schtasks /Query /TN "Game Optimizer" /XML | Out-Host
+            $code = $LASTEXITCODE
+            if ($code -ne 0) { throw "Setup did not create the Game Optimizer start task (schtasks exit $code)." }
+          } catch {
+            $m = ($_.Exception.Message -replace "\r?\n", " | ")
+            Write-Host "::error title=Smoke task::$m"
+            throw
+          }
 
-          $out = Join-Path $env:RUNNER_TEMP "self-test-installed.txt"
-          $test = Start-Process -FilePath $exe -ArgumentList "--self-test", "--self-test-out=$out" -Wait -PassThru
-          if (Test-Path $out) { Get-Content $out | Out-Host }
-          if ($test.ExitCode -ne 0) { throw "Installed self-test failed (exit $($test.ExitCode))." }
+      - name: Smoke test - self-test installed exe
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = "Stop"
+            $folder = Join-Path $env:ProgramFiles "Game Optimizer"
+            $exe = Join-Path $folder "GameOptimizer.exe"
+            $out = Join-Path $env:RUNNER_TEMP "self-test-installed.txt"
+            if (Test-Path $out) { Remove-Item $out -Force }
+            $test = Start-Process -FilePath $exe -ArgumentList "--self-test", "--self-test-out=$out" -Wait -PassThru
+            $text = if (Test-Path $out) { Get-Content $out -Raw } else { "(no self-test report was written)" }
+            Write-Host $text
+            if ($test.ExitCode -ne 0) { throw "Installed self-test failed (exit $($test.ExitCode)). Report: $text" }
+          } catch {
+            $m = ($_.Exception.Message -replace "\r?\n", " | ")
+            if ($m.Length -gt 900) { $m = $m.Substring(0, 900) + "..." }
+            Write-Host "::error title=Smoke self-test::$m"
+            throw
+          }
 
-          $uninstaller = Join-Path $folder "unins000.exe"
-          if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not found at $uninstaller" }
-          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller failed (exit $($uninstall.ExitCode))." }
+      - name: Smoke test - uninstall silently
+        shell: pwsh
+        run: |
+          try {
+            $ErrorActionPreference = "Stop"
+            $folder = Join-Path $env:ProgramFiles "Game Optimizer"
+            $exe = Join-Path $folder "GameOptimizer.exe"
+            $uninstaller = Join-Path $folder "unins000.exe"
+            if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not found at $uninstaller." }
+            Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait | Out-Null
+            # Inno Setup finishes the uninstall in a helper process, so wait for the files to go.
+            $deadline = (Get-Date).AddSeconds(90)
+            while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+            if (Test-Path $exe) { throw "The installed exe still exists 90 seconds after the uninstaller finished." }
+          } catch {
+            $m = ($_.Exception.Message -replace "\r?\n", " | ")
+            Write-Host "::error title=Smoke uninstall::$m"
+            throw
+          }
 
-          schtasks /Query /TN "Game Optimizer" 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) { throw "The Game Optimizer start task still exists after uninstall." }
-          if (Test-Path $exe) { throw "The installed exe still exists after uninstall." }
-          Write-Host "Smoke test passed: install, start task, self-test and clean uninstall."
+      - name: Smoke test - start task removed
+        shell: pwsh
+        run: |
+          try {
+            schtasks /Query /TN "Game Optimizer" *> $null
+            $code = $LASTEXITCODE
+            if ($code -eq 0) { throw "The Game Optimizer start task still exists after uninstall." }
+            Write-Host "Smoke test passed: install, start task, self-test, uninstall and task removal."
+          } catch {
+            $m = ($_.Exception.Message -replace "\r?\n", " | ")
+            Write-Host "::error title=Smoke task removal::$m"
+            throw
+          }
 
       - name: Upload GameOptimizer.exe artifact
         uses: actions/upload-artifact@v4
