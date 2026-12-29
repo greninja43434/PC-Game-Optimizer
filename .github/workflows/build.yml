@@ -191,7 +191,7 @@ jobs:
             try {
               $logPath = Join-Path $env:TEMP "go-uninstall.log"
               if (Test-Path $logPath) {
-                $lines = Get-Content $logPath -ErrorAction Stop | Where-Object { $_ -match "Run|Exec|task|Uninstall|skip|fail|error|Log" } | Select-Object -Last 12 | ForEach-Object { if ($_.Length -gt 150) { $_.Substring(0, 150) } else { $_ } }
+                $lines = Get-Content $logPath -ErrorAction Stop | Where-Object { $_ -match "Running Exec|Process exit code|CreateProcess failed|Skipping|schtasks|failed" } | Select-Object -Last 8 | ForEach-Object { if ($_.Length -gt 170) { $_.Substring(0, 170) } else { $_ } }
                 $detail = ($lines -join " ~ ") -replace "\r?\n", " | "
                 if ($detail.Length -gt 600) { $detail = $detail.Substring(0, 600) + "..." }
                 Write-Host "::error title=Smoke uninstall log::$detail"
@@ -231,7 +231,7 @@ jobs:
             try {
               $uninstLogPath = Join-Path $env:TEMP "go-uninstall.log"
               if (Test-Path $uninstLogPath) {
-                $lines = Get-Content $uninstLogPath -ErrorAction Stop | Where-Object { $_ -match "Run|Exec|task|Uninstall|skip|fail|error|Log" } | Select-Object -Last 12 | ForEach-Object { if ($_.Length -gt 150) { $_.Substring(0, 150) } else { $_ } }
+                $lines = Get-Content $uninstLogPath -ErrorAction Stop | Where-Object { $_ -match "Running Exec|Process exit code|CreateProcess failed|Skipping|schtasks|failed" } | Select-Object -Last 8 | ForEach-Object { if ($_.Length -gt 170) { $_.Substring(0, 170) } else { $_ } }
                 $detail = ($lines -join " ~ ") -replace "\r?\n", " | "
                 if ($detail.Length -gt 600) { $detail = $detail.Substring(0, 600) + "..." }
                 Write-Host "::error title=Smoke uninstall log::$detail"

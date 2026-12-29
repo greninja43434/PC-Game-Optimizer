@@ -72,4 +72,4 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--setup-task"; StatusMsg: "Setti
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\cmd.exe"; Parameters: "/c ""{sys}\schtasks.exe"" /Delete /TN ""Game Optimizer"" /F > ""{%TEMP}\go-uninstall-task.log"" 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteGameOptimizerStartTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""Game Optimizer"" /F"; Flags: runhidden waituntilterminated; RunOnceId: "DeleteGameOptimizerStartTask"
