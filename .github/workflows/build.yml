@@ -193,9 +193,15 @@ jobs:
         shell: pwsh
         run: |
           try {
-            schtasks /Query /TN "Game Optimizer" *> $null
-            $code = $LASTEXITCODE
-            if ($code -eq 0) { throw "The Game Optimizer start task still exists after uninstall." }
+            # The uninstaller finishes its UninstallRun entries in a helper process, so poll for a while.
+            $deadline = (Get-Date).AddSeconds(60)
+            $removed = $false
+            while ((Get-Date) -lt $deadline) {
+              schtasks /Query /TN "Game Optimizer" *> $null
+              if ($LASTEXITCODE -ne 0) { $removed = $true; break }
+              Start-Sleep -Seconds 2
+            }
+            if (-not $removed) { throw "The Game Optimizer start task still exists 60 seconds after uninstall." }
             Write-Host "Smoke test passed: install, start task, self-test, uninstall and task removal."
           } catch {
             $m = ($_.Exception.Message -replace "\r?\n", " | ")
