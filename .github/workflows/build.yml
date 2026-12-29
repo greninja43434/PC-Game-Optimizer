@@ -178,13 +178,18 @@ jobs:
             $exe = Join-Path $folder "GameOptimizer.exe"
             $uninstaller = Join-Path $folder "unins000.exe"
             if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not found at $uninstaller." }
-            Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait | Out-Null
+            $uninstLog = Join-Path $env:TEMP "go-uninstall.log"
+            if (Test-Path $uninstLog) { Remove-Item $uninstLog -Force }
+            Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$uninstLog" -Wait | Out-Null
             # Inno Setup finishes the uninstall in a helper process, so wait for the files to go.
             $deadline = (Get-Date).AddSeconds(90)
             while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
             if (Test-Path $exe) { throw "The installed exe still exists 90 seconds after the uninstaller finished." }
           } catch {
-            $m = ($_.Exception.Message -replace "\r?\n", " | ")
+            $logPath = Join-Path $env:TEMP "go-uninstall.log"
+            $logText = if (Test-Path $logPath) { Get-Content $logPath -Tail 12 -Raw } else { "(no uninstaller log)" }
+            $m = ($_.Exception.Message -replace "\r?\n", " | ") + " Log: " + ($logText -replace "\r?\n", " | ")
+            if ($m.Length -gt 900) { $m = $m.Substring(0, 900) + "..." }
             Write-Host "::error title=Smoke uninstall::$m"
             throw
           }
@@ -204,10 +209,12 @@ jobs:
             if (-not $removed) { throw "The Game Optimizer start task still exists 60 seconds after uninstall." }
             Write-Host "Smoke test passed: install, start task, self-test, uninstall and task removal."
           } catch {
-            $logPath = Join-Path $env:TEMP "go-uninstall-task.log"
-            $logText = if (Test-Path $logPath) { Get-Content $logPath -Raw } else { "(the uninstaller wrote no task log, so the UninstallRun entry did not run)" }
-            $m = ($_.Exception.Message -replace "\r?\n", " | ") + " Log: " + ($logText -replace "\r?\n", " | ")
-            if ($m.Length -gt 900) { $m = $m.Substring(0, 900) + "..." }
+            $taskLogPath = Join-Path $env:TEMP "go-uninstall-task.log"
+            $uninstLogPath = Join-Path $env:TEMP "go-uninstall.log"
+            $taskLog = if (Test-Path $taskLogPath) { Get-Content $taskLogPath -Raw } else { "(no task log)" }
+            $uninstLog = if (Test-Path $uninstLogPath) { Get-Content $uninstLogPath -Tail 25 -Raw } else { "(no uninstaller log)" }
+            $m = ($_.Exception.Message -replace "\r?\n", " | ") + " TaskLog: " + ($taskLog -replace "\r?\n", " | ") + " UninstLog: " + ($uninstLog -replace "\r?\n", " | ")
+            if ($m.Length -gt 950) { $m = $m.Substring(0, 950) + "..." }
             Write-Host "::error title=Smoke task removal::$m"
             throw
           }
