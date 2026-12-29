@@ -205,42 +205,27 @@ jobs:
       - name: Smoke test - start task removed
         shell: pwsh
         run: |
-          try {
-            # The uninstaller finishes its UninstallRun entries in a helper process, so poll for a while.
-            $deadline = (Get-Date).AddSeconds(60)
-            $removed = $false
-            while ((Get-Date) -lt $deadline) {
-              schtasks /Query /TN "Game Optimizer" *> $null
-              if ($LASTEXITCODE -ne 0) { $removed = $true; break }
-              Start-Sleep -Seconds 2
-            }
-            if (-not $removed) { throw "The Game Optimizer start task still exists 60 seconds after uninstall." }
-            Write-Host "Smoke test passed: install, start task, self-test, uninstall and task removal."
-          } catch {
-            $m = ($_.Exception.Message -replace "\r?\n", " | ")
-            Write-Host "::error title=Smoke task removal::$m"
-            try {
-              $taskLogPath = Join-Path $env:TEMP "go-uninstall-task.log"
-              $taskInfo = if (Test-Path $taskLogPath) { ((Get-Content $taskLogPath -ErrorAction Stop | Select-Object -Last 4) -join " ~ ") } else { "(the uninstaller wrote no task log, so the UninstallRun entry did not run)" }
-              $taskInfo = $taskInfo -replace "\r?\n", " | "
-              if ($taskInfo.Length -gt 300) { $taskInfo = $taskInfo.Substring(0, 300) + "..." }
-              Write-Host "::error title=Smoke task log::$taskInfo"
-            } catch {
-              Write-Host "::error title=Smoke task log::task log could not be read"
-            }
-            try {
-              $uninstLogPath = Join-Path $env:TEMP "go-uninstall.log"
-              if (Test-Path $uninstLogPath) {
-                $lines = Get-Content $uninstLogPath -ErrorAction Stop | Where-Object { $_ -match "Running Exec|Process exit code|CreateProcess failed|Skipping|schtasks|failed" } | Select-Object -Last 8 | ForEach-Object { if ($_.Length -gt 170) { $_.Substring(0, 170) } else { $_ } }
-                $detail = ($lines -join " ~ ") -replace "\r?\n", " | "
-                if ($detail.Length -gt 600) { $detail = $detail.Substring(0, 600) + "..." }
-                Write-Host "::error title=Smoke uninstall log::$detail"
-              }
-            } catch {
-              Write-Host "::error title=Smoke uninstall log::uninst log could not be read"
-            }
-            throw
+          $deadline = (Get-Date).AddSeconds(45)
+          $removed = $false
+          while ((Get-Date) -lt $deadline) {
+            & schtasks.exe /Query /TN "Game Optimizer" > $null 2>&1
+            if ($LASTEXITCODE -ne 0) { $removed = $true; break }
+            Start-Sleep -Seconds 2
           }
+          if ($removed) {
+            Write-Host "Smoke test passed: install, start task, self-test, uninstall and task removal."
+            exit 0
+          }
+          $lines = @()
+          $logPath = Join-Path $env:TEMP "go-uninstall.log"
+          if (Test-Path $logPath) {
+            $lines = Get-Content $logPath -ErrorAction SilentlyContinue | Where-Object { $_ -match "Running Exec|Process exit code|CreateProcess failed|Skipping" } | Select-Object -Last 6
+          }
+          $msg = ($lines -join " ~ ")
+          if ($msg.Length -gt 450) { $msg = $msg.Substring(0, 450) }
+          if ($msg.Length -eq 0) { $msg = "no uninstall log lines found" }
+          Write-Host "::error title=Smoke task removal::The start task still exists after uninstall. $msg"
+          exit 1
 
       - name: Upload GameOptimizer.exe artifact
         uses: actions/upload-artifact@v4
